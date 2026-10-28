@@ -138,6 +138,7 @@ const KIND_LABEL: Record<IssueRecoveryActionKind, string> = {
   configuration_validation: "Configuration Validation",
   active_run_watchdog: "Active Watchdog",
   issue_graph_liveness: "Task Needs Next Step",
+  delivery_attestation_incomplete: "Delivery Attestation Incomplete",
 };
 
 const KIND_HEADLINE: Record<IssueRecoveryActionKind, string> = {
@@ -155,6 +156,8 @@ const KIND_HEADLINE: Record<IssueRecoveryActionKind, string> = {
     "The active run has been silent. Recovery is observing without interrupting it.",
   issue_graph_liveness:
     "Paperclip could not find a clear next step for this open task. Choose whether to continue work, send it for review, mark it done, or record what is blocking it.",
+  delivery_attestation_incomplete:
+    "This run finished, but no typed provider confirmation of delivery was recorded. The board should retry delivery, obtain the attestation, or correct the completion requirement — Paperclip will not push, sync, or guess a target on its own.",
 };
 
 /** Shared shell for the retry-timing pill so every timing state reads as the same control. */
