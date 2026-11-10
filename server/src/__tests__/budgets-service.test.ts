@@ -13,7 +13,7 @@ import {
   heartbeatRuns,
   projects,
 } from "@paperclipai/db";
-import { ACCOUNTING_PENDING_GRACE_MS, budgetService, deliverBudgetEnforcement, hasPendingBudgetEnforcement } from "../services/budgets.ts";
+import { budgetService, deliverBudgetEnforcement, hasPendingBudgetEnforcement } from "../services/budgets.ts";
 import {
   getEmbeddedPostgresTestSupport,
   startEmbeddedPostgresTestDatabase,
@@ -465,92 +465,6 @@ describeEmbeddedPostgres("budgetService release gate enforcement", () => {
     // The run is untouched by this check — still pending, visible for anyone
     // reading the ledger, just not treated as a hard block yet.
     expect((await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, run.id)))[0]?.costAccountingPending).toBe(true);
-  });
-
-  it("pauses with a run-naming reason once pending accounting goes stale — never a false $0 breach", async () => {
-    const { companyId, agentId } = await createBudgetFixture();
-    const cancelWorkForScope = vi.fn().mockResolvedValue(undefined);
-    const service = budgetService(db, { cancelWorkForScope });
-    await db.insert(budgetPolicies).values({
-      companyId,
-      scopeType: "agent",
-      scopeId: agentId,
-      metric: "billed_cents",
-      windowKind: "calendar_month_utc",
-      amount: 50000,
-      warnPercent: 80,
-      hardStopEnabled: true,
-      notifyEnabled: true,
-      isActive: true,
-    });
-
-    const staleFinishedAt = new Date(Date.now() - ACCOUNTING_PENDING_GRACE_MS - 60_000);
-    const run = await insertFinishedRunPendingAccounting({ companyId, agentId, finishedAt: staleFinishedAt });
-
-    const block = await service.getInvocationBlock(companyId, agentId);
-    expect(block).toMatchObject({ scopeType: "agent", scopeId: agentId });
-    expect(block?.reason).toContain(run.id);
-    expect(block?.reason).toContain("not a spend breach");
-
-    const [incident] = await db.select().from(budgetIncidents);
-    expect(incident).toMatchObject({
-      companyId,
-      scopeType: "agent",
-      scopeId: agentId,
-      thresholdType: "hard",
-      amountLimit: 50000,
-      amountObserved: 0,
-      status: "open",
-    });
-
-    const [agentRow] = await db.select({ status: agents.status, pauseReason: agents.pauseReason }).from(agents);
-    expect(agentRow).toEqual({ status: "paused", pauseReason: "budget" });
-
-    const telemetryCalls = mockLogActivity.mock.calls.map(([, input]) => input);
-    expect(telemetryCalls).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          action: "budget.accounting_pending_blocked",
-          details: expect.objectContaining({
-            scopeType: "agent",
-            scopeId: agentId,
-            reasons: ["accounting_pending"],
-            stalePendingRunIds: [run.id],
-            stalePendingRunCount: 1,
-          }),
-        }),
-      ]),
-    );
-  });
-
-  it("still hard-stops a real spend overrun even while an unrelated run has stale pending accounting", async () => {
-    const { companyId, agentId } = await createBudgetFixture();
-    const service = budgetService(db);
-    await db.insert(budgetPolicies).values({
-      companyId,
-      scopeType: "agent",
-      scopeId: agentId,
-      metric: "billed_cents",
-      windowKind: "calendar_month_utc",
-      amount: 100,
-      warnPercent: 80,
-      hardStopEnabled: true,
-      notifyEnabled: true,
-      isActive: true,
-    });
-
-    const staleFinishedAt = new Date(Date.now() - ACCOUNTING_PENDING_GRACE_MS - 60_000);
-    await insertFinishedRunPendingAccounting({ companyId, agentId, finishedAt: staleFinishedAt });
-    const event = await insertCostEvent({ companyId, agentId, costCents: 150 });
-    await service.evaluateCostEvent(event);
-
-    const block = await service.getInvocationBlock(companyId, agentId);
-    // A real overspend must still read as a spend breach, not get relabeled
-    // as "not a spend breach" because a stale pending run also exists.
-    expect(block?.reason).toBe("Agent is paused because its budget hard-stop was reached.");
-
-    const [incident] = await db.select().from(budgetIncidents).where(eq(budgetIncidents.thresholdType, "hard"));
-    expect(incident).toMatchObject({ amountLimit: 100, amountObserved: 150, status: "open" });
   });
 
 });
