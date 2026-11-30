@@ -3,7 +3,7 @@ import { agents, companies, createDb, heartbeatRuns, issueRecoveryActions, issue
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getEmbeddedPostgresTestSupport, startEmbeddedPostgresTestDatabase } from "../__tests__/helpers/embedded-postgres.js";
-import { EXECUTION_BLOCKER_PERSON_RETRY_ACTION, getExecutionBlocker } from "./execution-blocker.js";
+import { EXECUTION_BLOCKER_PERSON_RETRY_ACTION, getExecutionBlocker, settledNoReplayHoldRemedy } from "./execution-blocker.js";
 
 const support = await getEmbeddedPostgresTestSupport();
 describe.skipIf(!support.supported)("execution blocker PostgreSQL read projection", () => {
@@ -82,6 +82,27 @@ describe.skipIf(!support.supported)("execution blocker PostgreSQL read projectio
     expect(blocker!.nextAction).toBe(`Inspect the source run. ${EXECUTION_BLOCKER_PERSON_RETRY_ACTION}`);
     expect(EXECUTION_BLOCKER_PERSON_RETRY_ACTION).toMatch(/^A person can use Retry on this task/);
     expect(EXECUTION_BLOCKER_PERSON_RETRY_ACTION).toContain("Agents cannot retry it for them.");
+  });
+
+  // JEN-53: recovery row resolved + legacy run present must return an actionable remedy, not a generic refusal.
+  it("names the board-only release for a resolved no-replay hold on a legacy run", async () => {
+    const f = await fixture();
+    expect((await getExecutionBlocker(db, f.companyId, f.issueId))!.requiresBoardReconciliation).toBeUndefined();
+    await db.update(issues).set({ executionRunId: f.run.id }).where(eq(issues.id, f.issueId));
+    const [action] = await db.update(issueRecoveryActions).set({ status: "resolved", outcome: "blocked", resolvedAt: new Date(),
+      evidence: { runId: f.run.id, automaticRecovery: { policy: "preserve_without_replay_v1", runId: f.run.id,
+        replay: "blocked", actionOutcome: "unknown" } } }).where(eq(issueRecoveryActions.sourceIssueId, f.issueId)).returning();
+    const blocker = await getExecutionBlocker(db, f.companyId, f.issueId);
+    expect(blocker).toMatchObject({ recoveryActionId: action.id, runId: f.run.id, requiresBoardReconciliation: true });
+    expect(blocker!.nextAction).toContain(settledNoReplayHoldRemedy(action.id));
+    expect(blocker!.nextAction).toContain(action.id);
+  });
+
+  it("does not hold a resolved action that carries no blocked-replay receipt", async () => {
+    const f = await fixture();
+    await db.update(issueRecoveryActions).set({ status: "resolved", outcome: "restored", resolvedAt: new Date() })
+      .where(eq(issueRecoveryActions.sourceIssueId, f.issueId));
+    expect(await getExecutionBlocker(db, f.companyId, f.issueId)).toBeNull();
   });
 
   it("retains the claimed adapter and startup receipts for a cancelled pre-provider run", async () => {

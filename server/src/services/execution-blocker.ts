@@ -69,6 +69,10 @@ const blockerRunFields = {
   runnerProfileJson: blockerProfileColumn,
 };
 
+/** Appended to a resolved no-replay hold: only a board user can record the verified outcome that releases it. */
+export const settledNoReplayHoldRemedy = (recoveryActionId: string) =>
+  `This hold stays after its recovery action resolved because the stopped run's outcome is unknown. A board user must record the verified outcome (outcome=restored) on recovery action ${recoveryActionId} to release it; comments, wakes and agents cannot.`;
+
 /** Appended when the person can retry the stopped run on this task. */
 export const EXECUTION_BLOCKER_PERSON_RETRY_ACTION =
   "A person can use Retry on this task, or send it a new message, to continue once the previous execution has stopped. Agents cannot retry it for them.";
@@ -427,6 +431,13 @@ export async function getExecutionBlocker(db: Db, companyId: string, issueId: st
     nextAction = "Verify the Grok connection, then send a new message to continue. The stopped work will not be replayed.";
   }
 
+  // A settled no-replay hold has no active action, so agents, comments and
+  // wakes cannot clear it. Name the one supported release instead of leaving
+  // the refusal generic.
+  const settledNoReplayHold = action.status === "resolved" && !restoreHold &&
+    (action.evidence.automaticRecovery as { replay?: string } | undefined)?.replay === "blocked";
+  if (settledNoReplayHold) nextAction += ` ${settledNoReplayHoldRemedy(action.id)}`;
+
   return {
     recoveryActionId: action.id,
     runId,
@@ -436,6 +447,7 @@ export async function getExecutionBlocker(db: Db, companyId: string, issueId: st
     nextAction: (workspaceRecovery?.status === "recovered" && canRetry && !chatBinding
       ? "Saved work recovered. Retry or send a message to continue." : workspaceRecovery?.message) ?? (reconstructionPending ? "Continuation from saved sources is queued and waiting for execution checks." : nextAction),
     ...(workspaceRecovery ? { workspaceRecovery } : {}),
+    ...(settledNoReplayHold ? { requiresBoardReconciliation: true } : {}),
     runStatus: run?.status ?? null,
     runError: runError?.slice(0, 1024) ?? null,
     canContinue: eligibleContinuation && !chatBinding,
