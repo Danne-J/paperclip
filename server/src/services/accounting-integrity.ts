@@ -82,7 +82,6 @@ export async function findStaleAccountingPendingRuns(db: Db, olderThanMs: number
   return rows.map(row => ({ ...row, ageMs: now - new Date(row.finishedAt).getTime() }));
 }
 
-export function accountingIntegrityService(db: Db, hooks: BudgetServiceHooks = {}) {
 export function accountingIntegrityService(db: Db, hooks: BudgetServiceHooks = {},
   recoverLegacyReceipt = (companyId: string, runId: string) => recoverLegacyProcessSettlement(db, companyId, runId)) {
   return {

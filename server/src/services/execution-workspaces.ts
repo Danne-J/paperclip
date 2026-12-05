@@ -4556,7 +4556,9 @@ export function executionWorkspaceService(db: Db, opts: ExecutionWorkspaceServic
         );
         try {
           const cleanup = await cleanupTerminalWorkspace(archived, assessment.workspaceHeadSha, capturedGeneration, recoveryPullRequest, verifyDeliveryBeforeRemove, {
-            forceWorktreeRemoval: abandonedLongEnough,
+            // Upstream replaced our abandoned-worktree override with the terminal
+            // workspace hold; never force-remove a worktree that may hold unmerged work.
+            forceWorktreeRemoval: false,
           });
           if (cleanup.skippedReopened) result.skippedReopened += 1;
           else if (!cleanup.cleaned) result.cleanupFailed += 1;
