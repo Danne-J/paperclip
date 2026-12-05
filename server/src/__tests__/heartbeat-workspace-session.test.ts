@@ -444,7 +444,7 @@ describe("assertGitSensitiveAdapterWorkspaceValid", () => {
         },
       }),
       "missing_git_metadata",
-      "has no .git metadata",
+      "is not inside a git worktree",
     );
   });
 
@@ -510,65 +510,33 @@ describe("assertGitSensitiveAdapterWorkspaceValid", () => {
     }
   });
 
-  it("allows a null-repo project_primary workspace when completionRequirement is not workspace_delivery", async () => {
-    const cwd = await createGitCheckout({ withRemote: false });
+  it("accepts a workspace-linked issue when adapter cwd is a subdirectory inside a git worktree", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "paperclip-git-parent-"));
     try {
-      await expect(
-        assertGitSensitiveAdapterWorkspaceValid(
-          buildWorkspaceValidationInput({
-            issue: {
-              id: "issue-1",
-              identifier: "PAP-1",
-              projectId: "project-1",
-              projectWorkspaceId: "workspace-1",
-              completionRequirement: "artifact",
-            },
-            resolvedWorkspace: buildResolvedWorkspace({ cwd, repoUrl: null }),
-            executionWorkspace: {
-              ...buildWorkspaceValidationInput().executionWorkspace,
-              baseCwd: cwd,
-              cwd,
-            },
-            persistedExecutionWorkspace: {
-              ...buildWorkspaceValidationInput().persistedExecutionWorkspace!,
-              cwd,
-            },
-          }),
-        ),
-      ).resolves.toBeUndefined();
-    } finally {
-      await fs.rm(cwd, { recursive: true, force: true });
-    }
-  });
+      const cwd = path.join(root, "nested", "project");
+      await fs.mkdir(cwd, { recursive: true });
+      await execFile("git", ["init"], { cwd: root });
 
-  it("allows a null-repo project_primary workspace when completionRequirement is legacy_unspecified (null)", async () => {
-    const cwd = await createGitCheckout({ withRemote: false });
-    try {
+      const input = buildWorkspaceValidationInput();
+
       await expect(
         assertGitSensitiveAdapterWorkspaceValid(
           buildWorkspaceValidationInput({
-            issue: {
-              id: "issue-1",
-              identifier: "PAP-1",
-              projectId: "project-1",
-              projectWorkspaceId: "workspace-1",
-              completionRequirement: null,
-            },
-            resolvedWorkspace: buildResolvedWorkspace({ cwd, repoUrl: null }),
+            resolvedWorkspace: buildResolvedWorkspace({ cwd }),
             executionWorkspace: {
-              ...buildWorkspaceValidationInput().executionWorkspace,
+              ...input.executionWorkspace,
               baseCwd: cwd,
               cwd,
             },
             persistedExecutionWorkspace: {
-              ...buildWorkspaceValidationInput().persistedExecutionWorkspace!,
+              ...input.persistedExecutionWorkspace!,
               cwd,
             },
           }),
         ),
       ).resolves.toBeUndefined();
     } finally {
-      await fs.rm(cwd, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true });
     }
   });
 
@@ -1835,6 +1803,62 @@ describe("effective run execution workspace config freshness", () => {
     expect(decision.action).toBe("replace");
     expect(decision.shouldReuseExisting).toBe(false);
     expect(decision.changedCategories).toContain(category);
+  });
+
+  describe("provider-owned storage", () => {
+    const pluginEnvironment = (template: string) => ({
+      selectedEnvironmentId: "environment-1",
+      driver: "plugin",
+      config: { pluginKey: "example.sandbox", driverKey: "tasks", driverConfig: { template } },
+    });
+
+    it("records environment drift as a refresh that persists the new fingerprint", () => {
+      const base = buildWorkspaceConfigMetadata({ environment: pluginEnvironment("template-a") });
+      const next = buildWorkspaceConfigMetadata({ environment: pluginEnvironment("template-b") });
+
+      const decision = resolveExecutionWorkspaceConfigFreshness({
+        hasExistingWorkspace: true,
+        existingWorkspaceMetadata: persistedWorkspaceConfigFingerprint(base),
+        nextMetadata: next,
+        providerOwnedStorage: true,
+      });
+      const policy = resolveExecutionWorkspaceReuseProvisioningPolicy({
+        requestedShouldReuseExisting: true,
+        workspaceConfigFreshness: decision,
+      });
+
+      expect(decision).toMatchObject({ action: "refresh", shouldReuseExisting: true, changedCategories: ["environment"] });
+      expect(policy).toMatchObject({ shouldRestoreExistingWorkspace: true, shouldPersistLatestWorkspaceConfigMetadata: true });
+    });
+
+    it("still replaces on environment drift when Core owns the workspace", () => {
+      const decision = resolveExecutionWorkspaceConfigFreshness({
+        hasExistingWorkspace: true,
+        existingWorkspaceMetadata: persistedWorkspaceConfigFingerprint(
+          buildWorkspaceConfigMetadata({ environment: pluginEnvironment("template-a") }),
+        ),
+        nextMetadata: buildWorkspaceConfigMetadata({ environment: pluginEnvironment("template-b") }),
+      });
+
+      expect(decision.action).toBe("replace");
+    });
+
+    it("still replaces when another replacement-class category drifts alongside the environment", () => {
+      const decision = resolveExecutionWorkspaceConfigFreshness({
+        hasExistingWorkspace: true,
+        existingWorkspaceMetadata: persistedWorkspaceConfigFingerprint(
+          buildWorkspaceConfigMetadata({ environment: pluginEnvironment("template-a") }),
+        ),
+        nextMetadata: buildWorkspaceConfigMetadata({
+          environment: pluginEnvironment("template-b"),
+          repoRef: "origin/release",
+        }),
+        providerOwnedStorage: true,
+      });
+
+      expect(decision.action).toBe("replace");
+      expect(decision.changedCategories).toEqual(expect.arrayContaining(["environment", "repo"]));
+    });
   });
 
   it("keeps replacement-class drift visible when explicit reuse restores the old workspace", () => {

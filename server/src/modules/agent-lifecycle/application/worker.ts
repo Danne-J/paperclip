@@ -65,8 +65,9 @@ export function createLifecycleWorker(store: LifecycleStore, driver: LifecycleDr
             if (!await runStep("defer", () => store.defer(agent, owner, null, new Date(), { waitForSignal: true }))) continue;
             return;
           }
-          if (host === "pending" && !lifecycleStalled(operation)) {
-            if (!await runStep("defer", () => store.defer(agent, owner, null, new Date()))) continue;
+          if ((host === "pending" || typeof host === "object") && !lifecycleStalled(operation)) {
+            const pendingReason = typeof host === "object" ? host.pending : "host_step_pending";
+            if (!await runStep("defer", () => store.defer(agent, owner, null, new Date(), { pendingReason }))) continue;
             return;
           }
           if (host === "pending") warnForced(agent, operation, "host");
@@ -81,7 +82,7 @@ export function createLifecycleWorker(store: LifecycleStore, driver: LifecycleDr
           if (!await runStep("renew", () => store.renew(agent, owner, new Date()))) continue phase;
           const pluginResult = await runStep("plugin", () => driver.runPlugin(agent, pluginId), pluginId);
           if (pluginResult === "pending" && !lifecycleStalled(operation)) {
-            if (!await runStep("defer", () => store.defer(agent, owner, null, new Date()))) continue phase;
+            if (!await runStep("defer", () => store.defer(agent, owner, null, new Date(), { pendingReason: "plugin_step_pending" }))) continue phase;
             return;
           }
           if (pluginResult === "pending") warnForced(agent, operation, "plugin", { pluginId });

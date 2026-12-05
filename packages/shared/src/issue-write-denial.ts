@@ -2,7 +2,8 @@
  * Copy contract for denied issue writes (open cross-task writes: failure UX).
  *
  * Cross-issue issue writes are default-open for standard-trust agents on issues
- * they can already read (see SPEC-implementation §9.3). The remaining walls are
+ * they can already read (see `doc/agent-permission-defaults.md`, "Shared
+ * default-open issue writes"). The remaining walls are
  * rare — but a real incident burned a full detour discovering a workaround
  * behind an opaque 403, so every one of them must say three things:
  *
@@ -32,6 +33,7 @@ export const ISSUE_WRITE_DENIAL_CODES = [
   "issue_status_change_live_run",
   "cross_issue_influence_cap_exceeded",
   "cross_issue_influence_run_context_required",
+  "issue_write_run_context_unavailable",
   "issue_write_attribution_spoof_rejected",
 ] as const;
 
@@ -117,15 +119,6 @@ function actorLabel(name: string | null | undefined): string {
   return trimmed && trimmed.length > 0 ? trimmed : "this agent";
 }
 
-/**
- * The escape hatch an earlier incident had to discover by trial and error. Naming it in
- * every boundary denial is the point of plan §6 — an agent that reads the error
- * should not need a detour to find the supported path.
- */
-const CHILD_ISSUE_PATH =
-  "create a child issue with the request in its description (issue creation is a " +
-  "separate, open write path) and let its assignee act";
-
 export function describeIssueWriteDenial(
   code: IssueWriteDenialCode,
   context: IssueWriteDenialContext = {},
@@ -150,7 +143,7 @@ export function describeIssueWriteDenial(
         whoCanAct:
           `${assignee}, and any agent or board member the task is visible to.`,
         sanctionedPath:
-          `Ask the board to widen visibility for ${actor}, or ${CHILD_ISSUE_PATH}.`,
+          `Ask the board to widen visibility for ${actor}.`,
       };
 
     case "issue_write_actor_class_excluded":
@@ -279,7 +272,7 @@ export function describeIssueWriteDenial(
         status: 403,
         tone: "boundary",
         boundary: "Heartbeat run context",
-        title: "Cross-issue writes need a run to attribute them to",
+        title: "Issue writes need a run to attribute them to",
         description:
           `Every agent comment and task update is attributed to a heartbeat run so the ` +
           `cross-issue cap can be counted and the audit trail can name who acted for whom. ` +
@@ -287,8 +280,27 @@ export function describeIssueWriteDenial(
         whoCanAct: `${actor}, once the request carries its own run id.`,
         sanctionedPath:
           `Send the \`X-Paperclip-Run-Id\` header with your current run (\`$PAPERCLIP_RUN_ID\`) ` +
-          `and retry.`,
+          `and retry once. If the header was already present, check \`GET /api/heartbeat-runs/$PAPERCLIP_RUN_ID\` and report the denial.`,
 
+      };
+
+    case "issue_write_run_context_unavailable":
+      return {
+        code,
+        status: 403,
+        tone: "boundary",
+        boundary: "Heartbeat run attribution",
+        title: "The issue write could not be attributed to this run",
+        description:
+          `The supplied run id did not identify a registered heartbeat run owned by ${actor} ` +
+          `in this company. This issue write cannot proceed without that attribution.`,
+        whoCanAct: `${actor}, after its heartbeat run is available to the control plane.`,
+        sanctionedPath:
+          `Check \`GET /api/heartbeat-runs/$PAPERCLIP_RUN_ID\` with the current run credential. ` +
+          `Stop affected issue writes and report this denial and the lookup result. The supplied run ` +
+          `must be registered in this company and owned by ${actor}; a 403 or 404 from the lookup ` +
+          `alone does not prove missing registration. Do not create a different run id or retry ` +
+          `this write under another identity.`,
       };
 
     case "issue_write_attribution_spoof_rejected":
