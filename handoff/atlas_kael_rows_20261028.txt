@@ -1,0 +1,100 @@
+-[ RECORD 1 ]-----------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+id                            | 81a72977-48f8-4e6d-a398-704adefe8f19
+company_id                    | 703cbb64-ed78-4f9b-91fa-4f54acfe84ea
+name                          | Atlas
+role                          | cto
+title                         | Chief Technology Officer
+status                        | idle
+reports_to                    | d2ed8a70-e44c-4ee4-a2c4-007bf4965bdb
+capabilities                  | Owns technical roadmap, infrastructure, backend systems, CI/CD pipelines, and engineering standards. Coordinates technical execution and spins up specialist teams as lab projects fork.
+adapter_type                  | claude_local
+adapter_config                | {"env": {"CODEX_PATH": "/home/greger/.local/bin/codex"}, "model": "claude-sonnet-5", "paperclipSkillSync": {"desiredSkills": ["paperclipai/paperclip/paperclip", "paperclipai/paperclip/paperclip-converting-plans-to-tasks", "paperclipai/paperclip/paperclip-create-agent", "paperclipai/paperclip/para-memory-files", "company/703cbb64-ed78-4f9b-91fa-4f54acfe84ea/knowledge-stack-access", "company/703cbb64-ed78-4f9b-91fa-4f54acfe84ea/company-context", "company/703cbb64-ed78-4f9b-91fa-4f54acfe84ea/project-docs", "paperclipai/paperclip/diagnose-why-work-stopped", "paperclipai/paperclip/paperclip-create-plugin", "paperclipai/paperclip/paperclip-dev", "paperclipai/paperclip/terminal-bench-loop", "paperclipai/paperclip/stale-blocker-recovery", "paperclipai/paperclip/deploy-verify-close", "company/703cbb64-ed78-4f9b-91fa-4f54acfe84ea/design-challenge-protocol"]}, "dangerouslyBypassApprovalsAndSandbox": true}
+budget_monthly_cents          | 0
+spent_monthly_cents           | 0.0000000
+last_heartbeat_at             | 2026-10-28 13:31:33.069+01
+metadata                      | 
+created_at                    | 2026-04-17 18:01:59.494047+02
+updated_at                    | 2026-10-28 13:31:33.069+01
+runtime_config                | {"heartbeat": {"enabled": true, "cooldownSec": 300, "intervalSec": 3600, "wakeOnDemand": true, "maxConcurrentRuns": 1, "skipTimerWhenNoActionableWork": true}}
+permissions                   | {"canCreateAgents": false}
+icon                          | circuit-board
+pause_reason                  | 
+paused_at                     | 
+default_environment_id        | 
+error_reason                  | 
+appearance                    | {"paletteId": "pink-lemonade", "schemaVersion": 1, "characterVersion": "cap-v1"}
+spend_month_utc               | 2026-10-01
+lifecycle_state               | ready
+lifecycle_required_plugin_ids | 
+lifecycle_holds               | []
+lifecycle_version             | 0
+lifecycle_error               | 
+lifecycle_operation           | 
+created_by_user_id            | 
+-[ RECORD 2 ]-----------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+id                            | 0d8697f4-32e4-4794-927c-ad3bf928baa5
+company_id                    | 44c20d2d-56cd-45cc-aba7-6b841fe13d3d
+name                          | Kael
+role                          | engineer
+title                         | Backend Engineer
+status                        | idle
+reports_to                    | acf1566b-f098-4561-923d-dad4c511520e
+capabilities                  | FastAPI, PostgreSQL, Alembic, tenant context, JWT middleware, audit logging, API endpoints, and data migrations.
+adapter_type                  | claude_local
+adapter_config                | {"env": {"CODEX_PATH": {"type": "plain", "value": "/home/greger/.local/bin/codex"}, "TRYCKKOLL_DEMO_DATABASE_URL": {"type": "secret_ref", "version": "latest", "secretId": "598b4a50-b4c6-44d3-9151-6f50b779ee0f", "projectionClass": "unclassified", "projectionAllowlistKey": null}, "TRYCKKOLL_DEMO_TEST_DATABASE_URL": {"type": "secret_ref", "version": "latest", "secretId": "b173853e-08f3-40cf-a670-991d71726d0e", "projectionClass": "unclassified", "projectionAllowlistKey": null}, "DEMO_TEST_ACCOUNTS_TESTUSER_TRY189_202605071422_TRYCKKOLL_SE": {"type": "secret_ref", "version": "latest", "secretId": "f06466c5-9871-466e-82fa-d4bf8c3cf850", "projectionClass": "unclassified", "projectionAllowlistKey": null}, "DEMO_TEST_ACCOUNTS_TBJ_ADMIN_TBJ_INTERNAL_AUTH_DEMO_TRYCKKOLL_SE": {"type": "secret_ref", "version": "latest", "secretId": "ce27e5e7-2a24-4edb-8588-59e2074c7847", "projectionClass": "unclassified", "projectionAllowlistKey": null}}, "model": "claude-sonnet-5", "paperclipSkillSync": {"desiredSkills": ["paperclipai/paperclip/paperclip", "paperclipai/paperclip/para-memory-files", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/company-context", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/backend-patterns", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/auth-rls", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/integrations", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/data-migrations", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/project-docs", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/infra-deploy", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/testing-release", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/zitadel-token-minting", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/knowledge-stack-access", "paperclipai/paperclip/stale-blocker-recovery", "paperclipai/paperclip/deploy-verify-close", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/codex-auth-health", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/shipping-verification", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/design-challenge-protocol", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/docs-follow-code"]}, "instructionsFilePath": "/home/greger/.paperclip/instances/default/companies/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/agents/0d8697f4-32e4-4794-927c-ad3bf928baa5/instructions/AGENTS.md", "instructionsRootPath": "/home/greger/.paperclip/instances/default/companies/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/agents/0d8697f4-32e4-4794-927c-ad3bf928baa5/instructions", "instructionsEntryFile": "AGENTS.md", "instructionsBundleMode": "managed", "dangerouslyBypassApprovalsAndSandbox": true}
+budget_monthly_cents          | 50000
+spent_monthly_cents           | 0.0000000
+last_heartbeat_at             | 2026-10-28 12:47:57.927+01
+metadata                      | {"reportsTo": "atlas", "assignedProjects": ["demo"]}
+created_at                    | 2026-05-01 16:06:45.299106+02
+updated_at                    | 2026-10-28 13:46:50.546+01
+runtime_config                | {"heartbeat": {"enabled": true, "cooldownSec": 300, "intervalSec": 3600, "wakeOnDemand": true, "maxConcurrentRuns": 1, "skipTimerWhenNoActionableWork": true}}
+permissions                   | {"canCreateAgents": false}
+icon                          | code
+pause_reason                  | 
+paused_at                     | 
+default_environment_id        | 
+error_reason                  | 
+appearance                    | {"paletteId": "coral-mint", "schemaVersion": 1, "characterVersion": "cap-v1"}
+spend_month_utc               | 2026-10-01
+lifecycle_state               | pausing
+lifecycle_required_plugin_ids | []
+lifecycle_holds               | []
+lifecycle_version             | 11
+lifecycle_error               | 
+lifecycle_operation           | {"id": "e91eba10-7b0d-4446-8030-fbc2124ace6b", "retryAt": "2026-10-28T12:46:52.546Z", "attempts": 648, "leaseOwner": "db9a6c5a-373a-4075-a1a5-974025fc5033", "leaseUntil": "2026-10-28T12:48:59.850Z", "resumeState": "ready", "hostComplete": false, "completedPluginIds": []}
+created_by_user_id            | local-board
+-[ RECORD 3 ]-----------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+id                            | acf1566b-f098-4561-923d-dad4c511520e
+company_id                    | 44c20d2d-56cd-45cc-aba7-6b841fe13d3d
+name                          | Atlas
+role                          | cto
+title                         | Chief Technology Officer
+status                        | idle
+reports_to                    | 29376491-8e4c-456c-8b48-af569822e08b
+capabilities                  | Company-wide technical architecture, roadmap execution, delivery coordination, schema and migration planning, escalation handling, and final technical review.
+adapter_type                  | claude_local
+adapter_config                | {"env": {"CODEX_PATH": {"type": "plain", "value": "/home/greger/.local/bin/codex"}, "DEMO_TEST_ACCOUNTS_TESTUSER_TRY189_202605071422_TRYCKKOLL_SE": {"type": "secret_ref", "version": "latest", "secretId": "f06466c5-9871-466e-82fa-d4bf8c3cf850", "projectionClass": "unclassified", "projectionAllowlistKey": null}, "DEMO_TEST_ACCOUNTS_TBJ_ADMIN_TBJ_INTERNAL_AUTH_DEMO_TRYCKKOLL_SE": {"type": "secret_ref", "version": "latest", "secretId": "ce27e5e7-2a24-4edb-8588-59e2074c7847", "projectionClass": "unclassified", "projectionAllowlistKey": null}}, "model": "claude-sonnet-5", "paperclipSkillSync": {"desiredSkills": ["paperclipai/paperclip/paperclip", "paperclipai/paperclip/paperclip-converting-plans-to-tasks", "paperclipai/paperclip/paperclip-create-agent", "paperclipai/paperclip/paperclip-create-plugin", "paperclipai/paperclip/para-memory-files", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/company-context", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/infra-deploy", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/backend-patterns", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/auth-rls", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/integrations", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/roadmap-process", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/data-migrations", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/project-docs", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/testing-release", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/knowledge-stack-access", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/design-challenge-protocol", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/knowledge-hygiene", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/docs-follow-code", "paperclipai/paperclip/stale-blocker-recovery", "paperclipai/paperclip/deploy-verify-close", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/codex-auth-health", "company/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/shipping-verification"]}, "instructionsFilePath": "/home/greger/.paperclip/instances/default/companies/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/agents/acf1566b-f098-4561-923d-dad4c511520e/instructions/AGENTS.md", "instructionsRootPath": "/home/greger/.paperclip/instances/default/companies/44c20d2d-56cd-45cc-aba7-6b841fe13d3d/agents/acf1566b-f098-4561-923d-dad4c511520e/instructions", "instructionsEntryFile": "AGENTS.md", "instructionsBundleMode": "managed", "dangerouslyBypassApprovalsAndSandbox": true}
+budget_monthly_cents          | 100000
+spent_monthly_cents           | 0.0000000
+last_heartbeat_at             | 2026-10-28 13:36:34.872+01
+metadata                      | {"reportsTo": "board", "coordination": true, "assignedProjects": ["demo", "test", "prod", "ops", "docs"]}
+created_at                    | 2026-05-01 16:05:05.611894+02
+updated_at                    | 2026-10-28 13:46:58.772+01
+runtime_config                | {"heartbeat": {"enabled": true, "cooldownSec": 300, "intervalSec": 3600, "wakeOnDemand": true, "maxConcurrentRuns": 1, "skipTimerWhenNoActionableWork": true}}
+permissions                   | {"canCreateAgents": false}
+icon                          | brain
+pause_reason                  | 
+paused_at                     | 
+default_environment_id        | 
+error_reason                  | 
+appearance                    | {"paletteId": "tangerine-cobalt", "schemaVersion": 1, "characterVersion": "cap-v1"}
+spend_month_utc               | 2026-10-01
+lifecycle_state               | pausing
+lifecycle_required_plugin_ids | []
+lifecycle_holds               | []
+lifecycle_version             | 8
+lifecycle_error               | 
+lifecycle_operation           | {"id": "fd67125c-c02a-4dc3-9793-4b126aeb9e64", "retryAt": "2026-10-28T12:47:00.772Z", "attempts": 653, "resumeState": "ready", "hostComplete": false, "completedPluginIds": []}
+created_by_user_id            | local-board
+

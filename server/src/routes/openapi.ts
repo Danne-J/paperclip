@@ -5076,6 +5076,10 @@ registry.registerPath({
   summary: "List delivery attestations for an issue",
   request: { params: z.object({ id: z.string() }) },
   responses: { 200: r.ok(), 401: r.unauthorized, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/api/companies/{companyId}/issues/pull-request-work-products",
   tags: ["issues"],
   summary: "List registered pull request work products for multiple issues",

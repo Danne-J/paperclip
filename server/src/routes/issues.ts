@@ -11703,6 +11703,8 @@ export function issueRoutes(
     if (!(await assertIssueReadAllowed(req, res, issue))) return;
     const attestations = await deliveryAttestationsSvc.listForIssue(issue.id, issue.companyId);
     res.json(attestations);
+  });
+
   router.get("/companies/:companyId/issues/pull-request-work-products", async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
