@@ -747,21 +747,7 @@ export async function listExecutionBlockersForIssues(
   const [verifiedRepairRunIds, exportLeaseRows, savedCommentRows] = await Promise.all([
     verifiedWorkspaceRepairRunIds(db, companyId, runsNeedingRepairCheck, knownActionsById),
     exportLeaseIds.length ? db.select().from(environmentLeases).where(and(eq(environmentLeases.companyId, companyId), inArray(environmentLeases.id, exportLeaseIds))) : [],
-    allSavedCommentIds.length ? db.select({ id: issueComments.id, issueId: issueComments.issueId }).from(issueComments).where(and(
-      eq(issueComments.companyId, companyId), inArray(issueComments.issueId, savedIssueIds), inArray(issueComments.id, allSavedCommentIds),
-      sql`${issueComments.authorType} = 'user'`, sql`${issueComments.deletedAt} is null`,
-      sql`not exists (select 1 from (
-        select consumed.context_snapshot->>'issueId' as issue_id,
-          consumed.context_snapshot->>'wakeCommentId' as comment_id,
-          consumed.context_snapshot->'wakeCommentIds' as comment_ids
-        from ${heartbeatRuns} consumed where consumed.company_id = ${companyId}
-          and ${inArray(sql<string>`consumed.context_snapshot->>'issueId'`, savedIssueIds)}
-          and not (consumed.status = 'cancelled' and consumed.started_at is null)
-        offset 0
-      ) consumed where consumed.issue_id = ${issueComments.issueId}::text
-        and (consumed.comment_id = ${issueComments.id}::text
-          or consumed.comment_ids @> jsonb_build_array(${issueComments.id}::text)))`,
-    )) : [],
+    allSavedCommentIds.length ? savedCommentsNotConsumed(db, companyId, savedIssueIds, allSavedCommentIds) : [],
   ]);
 
   const exportLeasesById = new Map(exportLeaseRows.map((lease) => [lease.id, lease]));
@@ -869,4 +855,52 @@ export async function getExecutionBlocker(db: Db, companyId: string, issueId: st
     lockedIssues, conversationResetCommentIds, resumingNativeRunId: options?.resumingNativeRunId, recoveryHoldOnly: options?.recoveryHoldOnly,
   });
   return blockers.get(issueId) ?? null;
+}
+
+
+/**
+ * Which of `commentIds` were already consumed by a run of the same issue.
+ *
+ * The previous shape put a correlated `not exists (... or comment_ids @> ...)` inside the
+ * `issue_comments` query. Postgres could not turn that into an index-only scan (the ids live
+ * inside `context_snapshot`, a TOASTed jsonb), so it fetched and detoasted every run row of
+ * every issue once per comment -> tens of seconds per board view. This reads the consumed ids
+ * in one pass and only touches runs that actually carry a wake comment id.
+ */
+async function savedCommentsNotConsumed(
+  db: Db,
+  companyId: string,
+  issueIds: string[],
+  commentIds: string[],
+) {
+  type ConsumedRow = { issue_id: string | null; comment_id: string | null };
+  const executed = (await db.execute<ConsumedRow>(sql`
+    select distinct issue_id, comment_id from (
+      select ${heartbeatRuns.contextSnapshot}->>'issueId' as issue_id,
+             ${heartbeatRuns.contextSnapshot}->>'wakeCommentId' as comment_id
+        from ${heartbeatRuns}
+       where ${heartbeatRuns.companyId} = ${companyId}
+         and ${inArray(sql<string>`${heartbeatRuns.contextSnapshot}->>'issueId'`, issueIds)}
+         and not (${heartbeatRuns.status} = 'cancelled' and ${heartbeatRuns.startedAt} is null)
+         and ${heartbeatRuns.contextSnapshot} ? 'wakeCommentId'
+      union
+      select ${heartbeatRuns.contextSnapshot}->>'issueId' as issue_id,
+             jsonb_array_elements_text(${heartbeatRuns.contextSnapshot}->'wakeCommentIds') as comment_id
+        from ${heartbeatRuns}
+       where ${heartbeatRuns.companyId} = ${companyId}
+         and ${inArray(sql<string>`${heartbeatRuns.contextSnapshot}->>'issueId'`, issueIds)}
+         and not (${heartbeatRuns.status} = 'cancelled' and ${heartbeatRuns.startedAt} is null)
+         and jsonb_typeof(${heartbeatRuns.contextSnapshot}->'wakeCommentIds') = 'array'
+    ) consumed
+    where comment_id is not null`)) as unknown as ConsumedRow[] | { rows: ConsumedRow[] };
+  const rows = Array.isArray(executed) ? executed : executed.rows;
+  const consumed = new Set(rows.map((row) => `${row.issue_id}\u0000${row.comment_id}`));
+  const candidates = await db.select({ id: issueComments.id, issueId: issueComments.issueId }).from(issueComments).where(and(
+    eq(issueComments.companyId, companyId),
+    inArray(issueComments.issueId, issueIds),
+    inArray(issueComments.id, commentIds),
+    sql`${issueComments.authorType} = 'user'`,
+    sql`${issueComments.deletedAt} is null`,
+  ));
+  return candidates.filter((row) => !consumed.has(`${row.issueId}\u0000${row.id}`));
 }
