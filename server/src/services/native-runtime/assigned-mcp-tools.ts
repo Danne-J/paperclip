@@ -266,11 +266,43 @@ function runnerToolCode(code: string | undefined): string {
 }
 
 export const PAPERCLIP_REFUSAL_MAX_CHARACTERS = 2000;
+const STABLE_GATEWAY_REASON_CODE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,95}$/;
 
 export function toolReportedError(details: { toolCode?: string; retryable?: boolean; paperclipRefusal?: string }): ToolGatewayHttpError {
   const reason = details.paperclipRefusal?.slice(0, PAPERCLIP_REFUSAL_MAX_CHARACTERS) || "The connected tool reported an error.";
   return new ToolGatewayHttpError(details.retryable ? 429 : 422, `${runnerToolCode(details.toolCode)}: ${reason}`,
     "tool_error", details.retryable ? { retryable: true } : undefined);
+}
+
+/**
+ * Ensures 4xx Paperclip gateway refusals carry a stable code prefix on the
+ * error message so runner sidecars (such as ACPX, which require a separator
+ * in accepted error codes) surface the refusal code instead of collapsing it
+ * to a generic failure. Leaves 5xx errors and already-formatted tool_error
+ * responses unchanged, and preserves the original error stack.
+ */
+export function formatAssignedToolGatewayError(error: unknown): unknown {
+  if (
+    !(error instanceof ToolGatewayHttpError) ||
+    error.status < 400 ||
+    error.status >= 500 ||
+    error.reasonCode === "tool_error" ||
+    !STABLE_GATEWAY_REASON_CODE.test(error.reasonCode)
+  ) {
+    return error;
+  }
+  const code = /[_.-]/.test(error.reasonCode) ? error.reasonCode : `gateway_${error.reasonCode}`;
+  if (error.message === code || error.message.startsWith(`${code}:`)) {
+    return error;
+  }
+  const formatted = new ToolGatewayHttpError(
+    error.status,
+    `${code}: ${error.message}`,
+    error.reasonCode,
+    error.details,
+  );
+  if (error.stack) formatted.stack = error.stack;
+  return formatted;
 }
 
 async function buildAssignedCatalog(identity: string, listing: readonly AssignedListingEntry[]): Promise<AssignedCatalog> {
@@ -468,9 +500,9 @@ export async function createAssignedMcpTools(input: {
 
   // Intersect fresh grants with this session's pinned catalog. Revocations
   // take effect immediately; newly assigned tools require a new session.
-  async function authorizedTools(currentWorkMode?: WorkMode) {
+  async function authorizedTools(currentWorkMode?: WorkMode, candidateToolNames?: readonly string[]) {
     const current = new Map(deduplicateToolDescriptors(await input.gateway.listToolsForNamedGateway({
-      gatewayPublicId: input.gatewayPublicId, bearerToken: input.bearerToken,
+      gatewayPublicId: input.gatewayPublicId, bearerToken: input.bearerToken, candidateToolNames,
     })).map(tool => [tool.name, tool]));
     return [...tools].filter(([, { tool }]) => {
       const fresh = current.get(tool.name);
@@ -496,8 +528,8 @@ export async function createAssignedMcpTools(input: {
       throw new Error("assigned_mcp_tool_invalid_arguments: A positive schemaOffset requires an exact inputSchemaRef in schemaTool. Omit schemaTool and schemaOffset to search assigned tools.");
     }
     const terms = args.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    const authorized = await authorizedTools(currentWorkMode);
     if (hasSchemaTool) {
+      const authorized = await authorizedTools(currentWorkMode);
       const reference = resolveAssignedName(args.schemaTool as string, "schemaTool");
       const selected = authorized.find(([name]) => name === reference);
       if (!selected) {
@@ -512,10 +544,12 @@ export async function createAssignedMcpTools(input: {
     }
     // Keep offsets anchored to the pinned catalog while fresh grants only
     // decide which entries are returned from that stable sequence.
-    const authorizedNames = new Set(authorized.map(([name]) => name));
     const matches = [...tools].filter(([, { tool }]) => permits(tool)).filter(([name, { tool }]) =>
       terms.every(term => `${name} ${tool.displayName} ${tool.description}`.toLowerCase().includes(term)))
       .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    const candidates = matches.slice(offset).map(([, { tool }]) => tool.name);
+    const authorized = await authorizedTools(currentWorkMode, candidates);
+    const authorizedNames = new Set(authorized.map(([name]) => name));
     const page: ToolDefinition[] = [];
     let nextOffset = offset;
     while (nextOffset < matches.length && page.length < limit) {
