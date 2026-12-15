@@ -16,6 +16,8 @@ export interface ExecutionBlocker {
   canRecordWorkspaceRepair?: boolean;
   canReconstructWorkspace?: boolean;
   workspaceReconstructionPending?: boolean;
+  /** Resolved no-replay hold: only a board user recording the verified outcome releases it. */
+  requiresBoardReconciliation?: boolean;
   workspaceRecoveryStatusVersion?: number;
   savedMessageCount?: number;
   workspaceRecovery?: {
