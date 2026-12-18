@@ -46,6 +46,7 @@ import { instanceSettingsService } from "../services/instance-settings.js";
 import { issueService } from "../services/issues.js";
 import * as productTelemetry from "../services/product-telemetry.js";
 import { issueThreadInteractionService } from "../services/issue-thread-interactions.js";
+import { attentionService } from "../services/attention.js";
 import { presentReviewQuestion } from "../services/question-interaction-answers.js";
 import { agentService } from "../services/agents.js";
 
@@ -527,6 +528,30 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
       await seedQuestionUser(f.companyId, "paperclip-id:plain-member");
       const created = await interactionsSvc.create(f.scope, { ...questionCreateInput(f.runId), resolverPolicy: "human_only" }, { agentId: f.agentId });
       expect(created.addresseeUserId).toBe(defaultQuestionOwner(f.companyId));
+    });
+
+    it("skips an inactive assignee user and uses the earliest active owner", async () => {
+      const f = await boardCard();
+      await seedQuestionUser(f.companyId, "paperclip-id:gone-assignee", "member", "suspended");
+      await db.update(issues).set({ assigneeUserId: "paperclip-id:gone-assignee" }).where(eq(issues.id, f.issueId));
+      const created = await interactionsSvc.create(f.scope, { ...questionCreateInput(f.runId), resolverPolicy: "human_only" }, { agentId: f.agentId });
+      expect(created.addresseeUserId).toBe(defaultQuestionOwner(f.companyId));
+    });
+
+    it("surfaces the created ask in the resolved user's attention feed, and hides it once dismissed", async () => {
+      const f = await boardCard();
+      await seedQuestionUser(f.companyId, "paperclip-id:card-assignee");
+      await db.update(issues).set({ assigneeUserId: "paperclip-id:card-assignee" }).where(eq(issues.id, f.issueId));
+      const created = await interactionsSvc.create(f.scope, { ...questionCreateInput(f.runId), resolverPolicy: "human_only" }, { agentId: f.agentId });
+      const find = async (userId: string, view?: "mine") => (await attentionService(db).list(f.companyId, { userId, ...(view ? { view } : {}) }))
+        .items.find((item) => item.sourceKind === "issue_thread_interaction" && item.subject.id === created.id);
+      expect(await find("paperclip-id:card-assignee", "mine")).toBeTruthy();
+      expect(await find(defaultQuestionOwner(f.companyId), "mine")).toBeFalsy();
+      // pending + dismissed_at (TRY-4270 reconciliation of closed cards) is not queue material
+      await db.update(issueThreadInteractions)
+        .set({ dismissedAt: new Date(), dismissedByUserId: "paperclip-id:card-assignee", effectiveResolverPolicySource: "default" })
+        .where(eq(issueThreadInteractions.id, created.id));
+      expect(await find("paperclip-id:card-assignee")).toBeFalsy();
     });
 
     it("rejects with interaction_addressee_required when no human is resolvable", async () => {

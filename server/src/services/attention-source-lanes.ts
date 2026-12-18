@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
 import {
   agentRuntimeState,
@@ -209,6 +209,9 @@ function loadInteractionLane(options: AttentionSourceLaneOptions) {
           activeIssueInteractionCondition(),
         ),
         sql`not exists (select 1 from ${issues} dashboard_issue where dashboard_issue.id = ${issueThreadInteractions.issueId} and dashboard_issue.origin_kind = ${RESPONSIBILITY_DASHBOARD_ORIGIN_KIND})`,
+        // A dismissed ask (e.g. TRY-4270 reconciliation of orphan asks on closed
+        // cards) keeps status 'pending' but must never surface as a queue item.
+        or(ne(issueThreadInteractions.kind, "ask_user_questions"), isNull(issueThreadInteractions.dismissedAt)),
         questionIssueIds ? inArray(issueThreadInteractions.issueId, [...questionIssueIds]) : undefined,
         questionIssueIds ? eq(issueThreadInteractions.kind, "ask_user_questions") : undefined,
       ))

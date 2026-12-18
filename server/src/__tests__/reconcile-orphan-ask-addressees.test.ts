@@ -30,7 +30,7 @@ describeDb("reconcileOrphanAskAddressees", () => {
     await tempDb?.cleanup();
   });
 
-  async function seed(status: string, assigneeUserId: string | null, withOwner = true) {
+  async function seed(status: string, assigneeUserId: string | null, withOwner = true, assigneeStatus: "active" | "suspended" | null = null) {
     const companyId = randomUUID();
     const goalId = randomUUID();
     const issueId = randomUUID();
@@ -43,6 +43,10 @@ describeDb("reconcileOrphanAskAddressees", () => {
       await db.insert(authUsers).values({ id: owner, name: "Owner", email: `${randomUUID()}@example.test`, createdAt: new Date(), updatedAt: new Date() });
       await db.insert(companyMemberships).values({ companyId, principalType: "user", principalId: owner, membershipRole: "owner", status: "active" });
     }
+    if (assigneeUserId && assigneeStatus) {
+      await db.insert(authUsers).values({ id: assigneeUserId, name: "Assignee", email: `${randomUUID()}@example.test`, createdAt: new Date(), updatedAt: new Date() });
+      await db.insert(companyMemberships).values({ companyId, principalType: "user", principalId: assigneeUserId, membershipRole: "member", status: assigneeStatus });
+    }
     await db.insert(goals).values({ id: goalId, companyId, title: "g", level: "task", status: "active" });
     await db.insert(issues).values({ id: issueId, companyId, goalId, title: "card", status, priority: "medium", assigneeUserId });
     const [row] = await db.insert(issueThreadInteractions).values({
@@ -50,27 +54,30 @@ describeDb("reconcileOrphanAskAddressees", () => {
       requestedResolverPolicy: "human_only", effectiveResolverPolicy: "human_only",
       payload: { version: 1, questions: [] },
     } as typeof issueThreadInteractions.$inferInsert).returning();
-    return { companyId, issueId, owner, interactionId: row!.id };
+    return { companyId, issueId, owner, assignee: assigneeUserId, interactionId: row!.id };
   }
 
   it("assigns open cards, dismisses closed ones, is idempotent, and supports dry-run", async () => {
     const open = await seed("in_review", null);
-    const assigned = await seed("blocked", "paperclip-id:assignee");
+    const assigned = await seed("blocked", `paperclip-id:assignee-${randomUUID()}`, true, "active");
+    const inactive = await seed("blocked", `paperclip-id:gone-${randomUUID()}`, true, "suspended");
     const closed = await seed("done", null);
     const noHuman = await seed("in_progress", null, false);
     const scope = { dryRun: true, companyId: null as string | null };
 
     const dry = await reconcileOrphanAskAddressees(db, scope);
-    expect(dry).toMatchObject({ scanned: 4, assigned: 2, dismissed: 1, unresolved: 1 });
+    expect(dry).toMatchObject({ scanned: 5, assigned: 3, dismissed: 1, unresolved: 1 });
     const [untouched] = await db.select().from(issueThreadInteractions).where(eq(issueThreadInteractions.id, open.interactionId));
     expect(untouched?.addresseeUserId).toBeNull();
 
     await reconcileOrphanAskAddressees(db, { dryRun: false });
     const get = async (id: string) => (await db.select().from(issueThreadInteractions).where(eq(issueThreadInteractions.id, id)))[0]!;
     expect((await get(open.interactionId)).addresseeUserId).toBe(open.owner);
-    expect((await get(assigned.interactionId)).addresseeUserId).toBe("paperclip-id:assignee");
+    expect((await get(assigned.interactionId)).addresseeUserId).toBe(assigned.assignee);
+    // An inactive assignee is not a valid resolution: the owner is used instead.
+    expect((await get(inactive.interactionId)).addresseeUserId).toBe(inactive.owner);
     const done = await get(closed.interactionId);
-    expect(done).toMatchObject({ status: "pending", addresseeUserId: closed.owner, dismissedByUserId: closed.owner });
+    expect(done).toMatchObject({ status: "pending", addresseeUserId: null, dismissedByUserId: closed.owner });
     expect(done.dismissedAt).toBeInstanceOf(Date);
     expect((await get(open.interactionId)).dismissedAt).toBeNull();
     expect((await get(noHuman.interactionId)).addresseeUserId).toBeNull();

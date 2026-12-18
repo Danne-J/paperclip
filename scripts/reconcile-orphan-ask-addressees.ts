@@ -5,12 +5,15 @@
  *   pnpm tsx scripts/reconcile-orphan-ask-addressees.ts --dry-run [--company <id>]
  *   pnpm tsx scripts/reconcile-orphan-ask-addressees.ts [--company <id>]
  *
- * Per row (resolved human = issue.assignee_user_id, else the company owner):
+ * Orphan = status 'pending', no addressee, dismissed_at IS NULL.
+ * Per row, resolved human = the issue's assignee user if an active member of the
+ * company, else the company's earliest-created active owner:
  *  - issue not terminal: set addressee_user_id to the resolved human.
- *  - issue done/cancelled: set dismissed_at + dismissed_by_user_id (and the
- *    addressee, so the row stops matching the orphan query); status is untouched.
- * Rows are never deleted or cancelled. One activity row is written per change.
- * Idempotent: a second run finds no orphans.
+ *  - issue done/cancelled: set dismissed_at + dismissed_by_user_id; status and
+ *    addressee are untouched (the row stays in history, out of the queue).
+ * Rows are never deleted or cancelled. One activity row (old/new/reason) is
+ * written per change in the same transaction. After a real run the script
+ * asserts no orphan is left and exits non-zero on mismatch. Idempotent.
  */
 import { and, eq, isNull } from "drizzle-orm";
 import { pathToFileURL } from "node:url";
@@ -22,9 +25,26 @@ const TERMINAL = new Set(["done", "cancelled"]);
 
 export interface ReconcileResult {
   scanned: number;
+  ids: string[];
+  remainingOrphans: number;
   assigned: number;
   dismissed: number;
   unresolved: number;
+}
+
+async function activeAssignee(db: Db, companyId: string, userId: string | null) {
+  if (!userId) return null;
+  const [row] = await db
+    .select({ id: companyMemberships.id })
+    .from(companyMemberships)
+    .where(and(
+      eq(companyMemberships.companyId, companyId),
+      eq(companyMemberships.principalType, "user"),
+      eq(companyMemberships.principalId, userId),
+      eq(companyMemberships.status, "active"),
+    ))
+    .limit(1);
+  return row ? userId : null;
 }
 
 async function companyOwner(db: Db, companyId: string, cache: Map<string, string | null>) {
@@ -50,12 +70,13 @@ export async function reconcileOrphanAskAddressees(
   options: { dryRun: boolean; companyId?: string | null; log?: (line: string) => void },
 ): Promise<ReconcileResult> {
   const log = options.log ?? (() => {});
-  const result: ReconcileResult = { scanned: 0, assigned: 0, dismissed: 0, unresolved: 0 };
+  const result: ReconcileResult = { scanned: 0, ids: [], remainingOrphans: 0, assigned: 0, dismissed: 0, unresolved: 0 };
   const owners = new Map<string, string | null>();
   const conditions = [
     eq(issueThreadInteractions.status, "pending"),
     isNull(issueThreadInteractions.addresseeUserId),
     isNull(issueThreadInteractions.addresseeAgentId),
+    isNull(issueThreadInteractions.dismissedAt),
   ];
   if (options.companyId) conditions.push(eq(issueThreadInteractions.companyId, options.companyId));
   const orphans = await db
@@ -72,7 +93,7 @@ export async function reconcileOrphanAskAddressees(
   result.scanned = orphans.length;
 
   for (const row of orphans) {
-    const human = row.assigneeUserId ?? (await companyOwner(db, row.companyId, owners));
+    const human = (await activeAssignee(db, row.companyId, row.assigneeUserId)) ?? (await companyOwner(db, row.companyId, owners));
     if (!human) {
       result.unresolved++;
       log(`SKIP ${row.id} (issue ${row.issueId}): no assignee user or company owner`);
@@ -83,11 +104,12 @@ export async function reconcileOrphanAskAddressees(
       ? "orphan ask on closed issue: dismissed, status untouched"
       : "orphan ask: addressee set to issue assignee user or company owner";
     if (terminal) result.dismissed++; else result.assigned++;
+    result.ids.push(row.id);
     log(`${options.dryRun ? "WOULD " : ""}${terminal ? "DISMISS" : "ASSIGN"} ${row.id} (issue ${row.issueId}, ${row.issueStatus}) -> ${human}`);
     if (options.dryRun) continue;
     await db.transaction(async (tx) => {
       const patch = terminal
-        ? { addresseeUserId: human, dismissedAt: new Date(), dismissedByUserId: human }
+        ? { dismissedAt: new Date(), dismissedByUserId: human }
         : { addresseeUserId: human };
       const updated = await tx
         .update(issueThreadInteractions)
@@ -97,6 +119,7 @@ export async function reconcileOrphanAskAddressees(
           eq(issueThreadInteractions.status, "pending"),
           isNull(issueThreadInteractions.addresseeUserId),
           isNull(issueThreadInteractions.addresseeAgentId),
+          isNull(issueThreadInteractions.dismissedAt),
         ))
         .returning({ id: issueThreadInteractions.id });
       if (updated.length === 0) return;
@@ -111,13 +134,22 @@ export async function reconcileOrphanAskAddressees(
           interactionId: row.id,
           issueStatus: row.issueStatus,
           oldAddresseeUserId: null,
-          newAddresseeUserId: human,
+          newAddresseeUserId: terminal ? null : human,
+          oldDismissedAt: null,
+          newDismissedByUserId: terminal ? human : null,
           dismissed: terminal,
           reason,
           ticket: "TRY-4270",
         },
       });
     });
+  }
+  if (!options.dryRun) {
+    const remaining = await db
+      .select({ id: issueThreadInteractions.id })
+      .from(issueThreadInteractions)
+      .where(and(...conditions));
+    result.remainingOrphans = remaining.length;
   }
   return result;
 }
@@ -146,8 +178,17 @@ async function main() {
     `${dryRun ? "[dry-run] would touch" : "touched"} ${result.assigned + result.dismissed} of ${result.scanned} orphan asks ` +
     `(assign=${result.assigned}, dismiss=${result.dismissed}, unresolved=${result.unresolved})`,
   );
+  if (!dryRun) {
+    const touched = result.assigned + result.dismissed;
+    // Mismatch is a failed run, not a partial success.
+    if (result.remainingOrphans !== 0 || touched !== result.scanned) {
+      console.error(`ASSERTION FAILED: remaining orphans=${result.remainingOrphans}, touched=${touched}, snapshot=${result.scanned}`);
+      process.exitCode = 3;
+    }
+  }
+  if (dryRun) console.log(`ids: ${result.ids.join(",")}`);
   await db.$client.end({ timeout: 1 });
-  if (result.unresolved > 0) process.exitCode = 2;
+  if (result.unresolved > 0 && !process.exitCode) process.exitCode = 2;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

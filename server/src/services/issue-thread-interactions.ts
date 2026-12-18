@@ -1021,7 +1021,23 @@ export async function assertInteractionAddresseeUserAvailable(
   }
 }
 
-/** The single active user holding ownership of the company, or null. */
+/** True when `userId` is an active user member of the company. */
+export async function isActiveCompanyUser(db: Db, companyId: string, userId: string | null | undefined): Promise<boolean> {
+  if (!userId) return false;
+  const [row] = await db
+    .select({ id: companyMemberships.id })
+    .from(companyMemberships)
+    .where(and(
+      eq(companyMemberships.companyId, companyId),
+      eq(companyMemberships.principalType, "user"),
+      eq(companyMemberships.principalId, userId),
+      eq(companyMemberships.status, "active"),
+    ))
+    .limit(1);
+  return !!row;
+}
+
+/** The active owner with the earliest membership, or null. */
 export async function resolveCompanyOwnerUserId(db: Db, companyId: string): Promise<string | null> {
   const rows = await db
     .select({ principalId: companyMemberships.principalId, createdAt: companyMemberships.createdAt })
@@ -5587,8 +5603,12 @@ export function issueThreadInteractionService(
           // chat owner, so fall back to the card's assignee user, then the
           // company owner, and refuse rather than insert an orphan ask.
           if (data.kind === "ask_user_questions" && !data.addresseeAgentId && !data.addresseeUserId) {
-            const fallbackUserId = issueRow.assigneeUserId
-              ?? (await resolveCompanyOwnerUserId(tx as unknown as Db, issue.companyId));
+            // An inactive assignee would give a non-null addressee that is still
+            // invisible, so only an active member qualifies.
+            const assigneeUserId = (issueRow.assigneeUserId as string | null | undefined) ?? null;
+            const fallbackUserId = (await isActiveCompanyUser(tx as unknown as Db, issue.companyId, assigneeUserId))
+              ? assigneeUserId
+              : await resolveCompanyOwnerUserId(tx as unknown as Db, issue.companyId);
             if (!fallbackUserId) {
               throw unprocessable("ask_user_questions requires an addressee", {
                 code: "interaction_addressee_required",
