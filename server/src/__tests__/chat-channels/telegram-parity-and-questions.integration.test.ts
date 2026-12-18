@@ -541,6 +541,7 @@ describeEmbeddedPostgres("chat channels: telegram parity and Q01-Q11 interaction
       { id: ctx.conversation.issueId, companyId: ctx.fixture.companyId },
       {
         kind: "ask_user_questions",
+        addresseeUserId: ctx.linkedUserId,
         continuationPolicy: "wake_assignee",
         title: "Release tag",
         payload: {
@@ -642,6 +643,7 @@ describeEmbeddedPostgres("chat channels: telegram parity and Q01-Q11 interaction
       { id: ctx.conversation.issueId, companyId: ctx.fixture.companyId },
       {
         kind: "ask_user_questions",
+        addresseeUserId: ctx.linkedUserId,
         continuationPolicy: "wake_assignee",
         title: "Region selection",
         payload: {
@@ -726,6 +728,7 @@ describeEmbeddedPostgres("chat channels: telegram parity and Q01-Q11 interaction
       { id: ctx.conversation.issueId, companyId: ctx.fixture.companyId },
       {
         kind: "ask_user_questions",
+        addresseeUserId: ctx.linkedUserId,
         continuationPolicy: "wake_assignee",
         title: "Target platforms",
         payload: {
@@ -822,6 +825,7 @@ describeEmbeddedPostgres("chat channels: telegram parity and Q01-Q11 interaction
       { id: ctx.conversation.issueId, companyId: ctx.fixture.companyId },
       {
         kind: "ask_user_questions",
+        addresseeUserId: ctx.linkedUserId,
         continuationPolicy: "wake_assignee",
         title: "Database engine",
         payload: {
@@ -1198,6 +1202,7 @@ describeEmbeddedPostgres("chat channels: telegram parity and Q01-Q11 interaction
       { id: newerIssue!.id, companyId: ctx.fixture.companyId },
       {
         kind: "ask_user_questions",
+        addresseeUserId: ctx.linkedUserId,
         continuationPolicy: "wake_assignee",
         title: "Post-migration note",
         payload: {
@@ -1249,6 +1254,7 @@ describeEmbeddedPostgres("chat channels: telegram parity and Q01-Q11 interaction
       { id: newerIssue!.id, companyId: ctx.fixture.companyId },
       {
         kind: "ask_user_questions",
+        addresseeUserId: ctx.linkedUserId,
         continuationPolicy: "wake_assignee",
         title: "Post-migration target",
         payload: {

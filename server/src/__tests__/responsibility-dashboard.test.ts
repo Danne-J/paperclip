@@ -10,6 +10,7 @@ import {
   activityLog,
   agents,
   companies,
+  authUsers,
   companyMemberships,
   createDb,
   issueThreadInteractions,
@@ -173,6 +174,7 @@ describeEmbeddedPostgres("dashboard conversations, change sets and versions", ()
     const company = await db.insert(companies)
       .values({ name: "Dash Co", issuePrefix: `D${randomUUID().replace(/[^A-Z0-9]/gi, "").slice(0, 6).toUpperCase()}` })
       .returning().then((rows) => rows[0]!);
+    await db.insert(authUsers).values({ id: OWNER, name: "Owner", email: "dashboard-owner@example.test", createdAt: new Date(), updatedAt: new Date() }).onConflictDoNothing();
     await db.insert(companyMemberships).values([
       { companyId: company.id, principalType: "user", principalId: OWNER, status: "active", membershipRole: "owner" },
       { companyId: company.id, principalType: "user", principalId: OTHER, status: "active", membershipRole: "operator" },

@@ -3309,6 +3309,7 @@ describeEmbeddedPostgres("chat channels: telegram ingress and callbacks", () => 
       { id: conversation.issueId, companyId: fixture.companyId },
       {
         kind: "ask_user_questions",
+        addresseeUserId: "owner-user",
         continuationPolicy: "wake_assignee",
         sourceRunId: sourceRun.id,
         title: "Cancellation path",
@@ -3938,6 +3939,7 @@ describeEmbeddedPostgres("chat channels: telegram ingress and callbacks", () => 
         },
         {
           kind: "ask_user_questions",
+          addresseeUserId: linkedUserId,
           continuationPolicy: "wake_assignee",
           title,
           payload: {

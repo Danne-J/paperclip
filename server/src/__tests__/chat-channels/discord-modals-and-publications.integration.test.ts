@@ -778,6 +778,7 @@ describeEmbeddedPostgres("chat channels: discord modals and publications", () =>
         { id: conversation.issueId, companyId: fixture.companyId },
         {
           kind: "ask_user_questions",
+          addresseeUserId: linkedUserId,
           continuationPolicy: "wake_assignee",
           sourceRunId,
           title: "Choose the priority",
@@ -1152,6 +1153,7 @@ describeEmbeddedPostgres("chat channels: discord modals and publications", () =>
           { id: conversation.issueId, companyId: fixture.companyId },
           {
             kind: "ask_user_questions",
+            addresseeUserId: linkedUserId,
             continuationPolicy: "wake_assignee",
             sourceRunId,
             title: "Deployment details",

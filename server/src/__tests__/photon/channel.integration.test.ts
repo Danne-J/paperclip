@@ -186,7 +186,7 @@ describe("iMessage Photon channel control plane", () => {
       principalType: "user",
       principalId: userId,
       status: "active",
-      membershipRole: "operator",
+      membershipRole: "owner",
     });
     await db.insert(principalPermissionGrants).values({
       companyId,
@@ -2417,6 +2417,7 @@ describe("iMessage Photon channel control plane", () => {
       { id: conversation.issueId, companyId: t.companyId },
       {
         kind: "ask_user_questions",
+        addresseeUserId: second,
         continuationPolicy: "wake_assignee",
         sourceRunId,
         sourceCommentId,

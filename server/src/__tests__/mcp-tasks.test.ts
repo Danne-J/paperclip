@@ -8,6 +8,7 @@ import {
   approvals,
   toolActionRequests,
   agents,
+  authUsers,
   connectionGrants,
   toolConnections,
   companies,
@@ -238,7 +239,8 @@ const support = await getEmbeddedPostgresTestSupport();
 
   async function setup(server: ReturnType<typeof taskServer>, input: { askFirst?: string[] } = {}) {
     const [org] = await db.insert(companies).values({ name: `Tasks ${randomUUID()}`, issuePrefix: `T${randomUUID().slice(0, 5)}` }).returning();
-    await db.insert(companyMemberships).values({ companyId: org.id, principalType: "user", principalId: actor.actorId, status: "active", membershipRole: "admin" });
+    await db.insert(authUsers).values({ id: actor.actorId, name: "MCP user", email: `${randomUUID()}@example.test`, createdAt: new Date(), updatedAt: new Date() }).onConflictDoNothing();
+    await db.insert(companyMemberships).values({ companyId: org.id, principalType: "user", principalId: actor.actorId, status: "active", membershipRole: "owner" });
     const [agent] = await db.insert(agents).values({ companyId: org.id, name: "Task agent", role: "engineer", adapterType: "process", adapterConfig: {}, runtimeConfig: {} }).returning();
     const [project] = await db.insert(projects).values({ companyId: org.id, name: "Tasks project" }).returning();
     const [issue] = await db.insert(issues).values({ companyId: org.id, projectId: project.id, title: "Ship it", status: "in_progress", assigneeAgentId: agent.id }).returning();

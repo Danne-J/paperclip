@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   agents,
   applyPendingMigrations,
+  authUsers,
+  companyMemberships,
   EMBEDDED_POSTGRES_TEST_TIMEOUT_MS,
   chatActions,
   chatConversations,
@@ -74,6 +76,9 @@ describeEmbeddedPostgres(
         name: `Terminal chat ${companyId}`,
         issuePrefix: `TC${companyId.replaceAll("-", "").slice(0, 6).toUpperCase()}`,
       });
+      const ownerId = `paperclip-id:owner-${companyId}`;
+      await db.insert(authUsers).values({ id: ownerId, name: "Owner", email: `${randomUUID()}@example.test`, createdAt: new Date(), updatedAt: new Date() });
+      await db.insert(companyMemberships).values({ companyId, principalType: "user", principalId: ownerId, membershipRole: "owner", status: "active" });
       await db.insert(agents).values({
         id: agentId,
         companyId,
@@ -353,7 +358,7 @@ describeEmbeddedPostgres(
         await markInteractionCardsPublished(fixture.companyId, interaction.id);
         await service.answerQuestions({ id: fixture.issueId, companyId: fixture.companyId }, interaction.id, {
           answers: [{ questionId: "choice", optionIds: [options[count - 1]!.id] }],
-        }, { userId: "board-user" });
+        }, { userId: `paperclip-id:owner-${fixture.companyId}` });
         const settled = await publicationsForInteraction(fixture.companyId, interaction.id);
         expect(settled.find(row => row.id !== publication.id)?.payload.card?.body).toContain(`Answered: Choice ${count - 1}`);
       }
@@ -767,7 +772,7 @@ describeEmbeddedPostgres(
             },
           ],
         },
-        { userId: "board-user" },
+        { userId: `paperclip-id:owner-${fixture.companyId}` },
       );
       const settlements = (
         await publicationsForInteraction(fixture.companyId, interaction.id)
@@ -825,7 +830,7 @@ describeEmbeddedPostgres(
         { id: fixture.issueId, companyId: fixture.companyId },
         answeredQuestion.id,
         { answers: [{ questionId: "priority", optionIds: ["high"] }] },
-        { userId: "board-user" },
+        { userId: `paperclip-id:owner-${fixture.companyId}` },
       );
       const answeredSettlements = await db
         .select()
@@ -1110,7 +1115,7 @@ describeEmbeddedPostgres(
             { questionId: "owner", optionIds: ["agent"] },
           ],
         },
-        { userId: "board-user" },
+        { userId: `paperclip-id:owner-${fixture.companyId}` },
       );
 
       const actions = await db
