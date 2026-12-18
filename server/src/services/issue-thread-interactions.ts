@@ -24,7 +24,7 @@ import { bindQualityReview, requiredQualityReview } from "./required-quality-rev
 import { resolveChatTaskAssignment } from "./chat-task-assignment.js";
 import { isUniqueViolation } from "../db-errors.js";
 import { assertAgentRunWriteAllowed } from "../agent-run-cancellation.js";
-import { connectionIntentDeliveries } from "@paperclipai/db";
+import { companyMemberships, connectionIntentDeliveries } from "@paperclipai/db";
 import { isDeepStrictEqual } from "node:util";
 import {
   and,
@@ -687,7 +687,10 @@ function isEquivalentCreateRequest(
     row.kind === input.kind &&
     row.requestedResolverPolicy === input.resolverPolicy &&
     (row.addresseeAgentId ?? null) === (input.addresseeAgentId ?? null) &&
-    (row.addresseeUserId ?? defaultAddresseeUserId) === (input.addresseeUserId ?? defaultAddresseeUserId) &&
+    // An omitted ask_user_questions recipient resolves server-side (chat owner,
+    // card assignee, company owner), so a retry must match whatever was stored.
+    ((input.kind === "ask_user_questions" && !input.addresseeAgentId && !input.addresseeUserId && !!row.addresseeUserId) ||
+      (row.addresseeUserId ?? defaultAddresseeUserId) === (input.addresseeUserId ?? defaultAddresseeUserId)) &&
     row.continuationPolicy === input.continuationPolicy &&
     (row.sourceCommentId ?? null) === (input.sourceCommentId ?? null) &&
     (row.sourceRunId ?? null) === (input.sourceRunId ?? null) &&
@@ -1016,6 +1019,22 @@ export async function assertInteractionAddresseeUserAvailable(
       code: "interaction_addressee_user_unavailable",
     });
   }
+}
+
+/** The single active user holding ownership of the company, or null. */
+export async function resolveCompanyOwnerUserId(db: Db, companyId: string): Promise<string | null> {
+  const rows = await db
+    .select({ principalId: companyMemberships.principalId, createdAt: companyMemberships.createdAt })
+    .from(companyMemberships)
+    .where(and(
+      eq(companyMemberships.companyId, companyId),
+      eq(companyMemberships.principalType, "user"),
+      eq(companyMemberships.membershipRole, "owner"),
+      eq(companyMemberships.status, "active"),
+    ));
+  // A company normally has one owner; if several exist, the longest-standing wins.
+  const [owner] = [...rows].sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt));
+  return owner?.principalId ?? null;
 }
 
 /** Routing changes the resolver addressee. Call under the task and interaction
@@ -5563,6 +5582,19 @@ export function issueThreadInteractionService(
           }
           if (!issueRow || isTerminalIssueStatus(issueRow.status)) {
             throw conflict("Cannot create an interaction on a closed issue");
+          }
+          // A human-directed question must name a human. Board cards have no
+          // chat owner, so fall back to the card's assignee user, then the
+          // company owner, and refuse rather than insert an orphan ask.
+          if (data.kind === "ask_user_questions" && !data.addresseeAgentId && !data.addresseeUserId) {
+            const fallbackUserId = issueRow.assigneeUserId
+              ?? (await resolveCompanyOwnerUserId(tx as unknown as Db, issue.companyId));
+            if (!fallbackUserId) {
+              throw unprocessable("ask_user_questions requires an addressee", {
+                code: "interaction_addressee_required",
+              });
+            }
+            data.addresseeUserId = fallbackUserId;
           }
           if (data.addresseeUserId) {
             await assertInteractionAddresseeUserAvailable(tx as unknown as Db, issue, issueRow, data.addresseeUserId);

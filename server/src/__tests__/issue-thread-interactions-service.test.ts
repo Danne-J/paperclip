@@ -141,12 +141,16 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
     };
   }
 
-  async function seedConfirmationIssue(title = "Comment supersede") {
+  const defaultQuestionOwner = (companyId: string) => `paperclip-id:owner-${companyId}`;
+
+  // Board cards need a resolvable human for ask_user_questions; seed the company owner by default.
+  async function seedConfirmationIssue(title = "Comment supersede", options: { withOwner?: boolean } = {}) {
     const companyId = randomUUID();
     const goalId = randomUUID();
     const issueId = randomUUID();
 
     await db.insert(companies).values(interactionCompanyRow(companyId));
+    if (options.withOwner !== false) await seedQuestionUser(companyId, defaultQuestionOwner(companyId), "owner");
     await instanceSettingsService(db).updateExperimental({ enableIsolatedWorkspaces: false });
     await db.insert(goals).values({
       id: goalId,
@@ -272,8 +276,8 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
     });
   }
 
-  async function seedSourceQuestionFixture(contextSnapshot: Record<string, unknown>) {
-    const { companyId, issueId } = await seedConfirmationIssue("Source question race");
+  async function seedSourceQuestionFixture(contextSnapshot: Record<string, unknown>, options: { withOwner?: boolean } = {}) {
+    const { companyId, issueId } = await seedConfirmationIssue("Source question race", options);
     const agentId = randomUUID();
     const runId = randomUUID();
     await db.insert(agents).values(activeCodexAgentRow(agentId, companyId, "Questioner", "engineer"));
@@ -319,7 +323,7 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
     };
     const input = { kind: "ask_user_questions" as const, idempotencyKey: "canonical:mixed", payload: { version: 1 as const, questionSet } };
     const issue = { id: issueId, companyId };
-    const created = await interactionsSvc.create(issue, input, { userId: "local-board" });
+    const created = await interactionsSvc.create(issue, input, { userId: defaultQuestionOwner(companyId) });
     if (created.kind !== "ask_user_questions") throw new Error("expected questions");
     expect(created.payload.questionSet).toEqual(questionSet);
     const [pending] = await interactionsSvc.listForIssue(issueId);
@@ -333,15 +337,15 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
       { ...questionSet.questions[2], customAnswer: { enabled: true } },
     ]);
     expect(created.payload.questions.map((question) => question.id)).toEqual(["repo", "scope", "hosting"]);
-    expect(await interactionsSvc.create(issue, input, { userId: "local-board" })).toEqual(created);
-    await expect(interactionsSvc.answerQuestions(issue, created.id, { answers: [{ questionId: "repo", optionIds: [], otherText: "https://example.com/repo" }] }, { userId: "local-board" })).rejects.toThrow("requires an answer");
+    expect(await interactionsSvc.create(issue, input, { userId: defaultQuestionOwner(companyId) })).toEqual(created);
+    await expect(interactionsSvc.answerQuestions(issue, created.id, { answers: [{ questionId: "repo", optionIds: [], otherText: "https://example.com/repo" }] }, { userId: defaultQuestionOwner(companyId) })).rejects.toThrow("requires an answer");
     const notified = vi.fn();
     const unsubscribe = subscribeDeliveryWork(db, DELIVERY_QUEUES.question, notified);
     const answered = await interactionsSvc.answerQuestions(issue, created.id, { answers: [
       { questionId: "repo", optionIds: [], otherText: "https://example.com/repo" },
       { questionId: "scope", optionIds: [], otherText: "Only the billing changes" },
       { questionId: "hosting", optionIds: ["existing", "new"], otherText: "Also prepare staging" },
-    ] }, { userId: "local-board" });
+    ] }, { userId: defaultQuestionOwner(companyId) });
     unsubscribe();
     expect(notified).toHaveBeenCalledTimes(1);
     expect(answered.status).toBe("answered");
@@ -357,10 +361,10 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
       { version: 1 as const, questionSet: { schema: "paperclip.question_set.v1" as const,
         questions: [{ ...common, answerMode: "single_select" as const, customAnswer: { enabled: false } }] } },
     ]) {
-      const card = await interactionsSvc.create(issue, { kind: "ask_user_questions", payload }, { userId: "local-board" });
+      const card = await interactionsSvc.create(issue, { kind: "ask_user_questions", payload }, { userId: defaultQuestionOwner(companyId) });
       await expect(interactionsSvc.answerQuestions(issue, card.id, { answers: [{ questionId: "channel", optionIds: [], otherText: "Custom" }] },
-        { userId: "local-board" })).rejects.toThrow("only allows listed options");
-      const answered = await interactionsSvc.answerQuestions(issue, card.id, { answers: [{ questionId: "channel", optionIds: ["email"] }] }, { userId: "local-board" });
+        { userId: defaultQuestionOwner(companyId) })).rejects.toThrow("only allows listed options");
+      const answered = await interactionsSvc.answerQuestions(issue, card.id, { answers: [{ questionId: "channel", optionIds: ["email"] }] }, { userId: defaultQuestionOwner(companyId) });
       expect(answered.status).toBe("answered");
     }
   });
@@ -379,19 +383,19 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
         kind: "ask_user_questions", payload: { version: 1, questionSet: {
           schema: "paperclip.question_set.v1", questions: [{ id: "value", prompt: "Value?", required: true, answerMode: "text", textValidation: entry.textValidation }],
         } },
-      }, { userId: "local-board" });
+      }, { userId: defaultQuestionOwner(companyId) });
       for (const otherText of entry.invalid) {
-        await expect(interactionsSvc.answerQuestions(issue, created.id, { answers: [{ questionId: "value", optionIds: [], otherText }] }, { userId: "local-board" })).rejects.toThrow();
+        await expect(interactionsSvc.answerQuestions(issue, created.id, { answers: [{ questionId: "value", optionIds: [], otherText }] }, { userId: defaultQuestionOwner(companyId) })).rejects.toThrow();
         const [row] = await db.select().from(issueThreadInteractions).where(eq(issueThreadInteractions.id, created.id));
         expect(row?.status, `case ${index}: ${otherText}`).toBe("pending");
       }
-      expect((await interactionsSvc.answerQuestions(issue, created.id, { answers: [{ questionId: "value", optionIds: [], otherText: entry.valid }] }, { userId: "local-board" })).status).toBe("answered");
+      expect((await interactionsSvc.answerQuestions(issue, created.id, { answers: [{ questionId: "value", optionIds: [], otherText: entry.valid }] }, { userId: defaultQuestionOwner(companyId) })).status).toBe("answered");
     }
     const custom = await interactionsSvc.create(issue, { kind: "ask_user_questions", payload: { version: 1, questionSet: {
       schema: "paperclip.question_set.v1", questions: [{ id: "scope", prompt: "Scope?", required: true, answerMode: "single_select", options: [{ id: "all", label: "All" }, { id: "selected", label: "Selected" }], customAnswer: { enabled: true }, textValidation: { minLength: 3 } }],
-    } } }, { userId: "local-board" });
-    await expect(interactionsSvc.answerQuestions(issue, custom.id, { answers: [{ questionId: "scope", optionIds: [], otherText: "ab" }] }, { userId: "local-board" })).rejects.toThrow("at least 3");
-    expect((await interactionsSvc.answerQuestions(issue, custom.id, { answers: [{ questionId: "scope", optionIds: [], otherText: "abc" }] }, { userId: "local-board" })).status).toBe("answered");
+    } } }, { userId: defaultQuestionOwner(companyId) });
+    await expect(interactionsSvc.answerQuestions(issue, custom.id, { answers: [{ questionId: "scope", optionIds: [], otherText: "ab" }] }, { userId: defaultQuestionOwner(companyId) })).rejects.toThrow("at least 3");
+    expect((await interactionsSvc.answerQuestions(issue, custom.id, { answers: [{ questionId: "scope", optionIds: [], otherText: "abc" }] }, { userId: defaultQuestionOwner(companyId) })).status).toBe("answered");
   });
 
   it("accepts existing custom-answer IDs in compatible dual forms", async () => {
@@ -402,8 +406,8 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
       version: 1,
       questions: [{ id: "scope", prompt: "Scope?", required: true, selectionMode: "single", options: [...options, { id: "existing-custom-id", label: "Other", freeText: true }] }],
       questionSet: { schema: "paperclip.question_set.v1", questions: [{ id: "scope", prompt: "Scope?", required: true, answerMode: "single_select", options, customAnswer: { enabled: true }, textValidation: { minLength: 3 } }] },
-    } }, { userId: "local-board" });
-    const answered = await interactionsSvc.answerQuestions(issue, created.id, { answers: [{ questionId: "scope", optionIds: ["existing-custom-id"], otherText: "Specific files" }] }, { userId: "local-board" });
+    } }, { userId: defaultQuestionOwner(companyId) });
+    const answered = await interactionsSvc.answerQuestions(issue, created.id, { answers: [{ questionId: "scope", optionIds: ["existing-custom-id"], otherText: "Specific files" }] }, { userId: defaultQuestionOwner(companyId) });
     expect(answered).toMatchObject({ status: "answered", result: { answers: [{ questionId: "scope", optionIds: ["existing-custom-id"], otherText: "Specific files" }] } });
   });
 
@@ -412,13 +416,13 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
     const issue = { id: issueId, companyId };
     const created = await interactionsSvc.create(issue, { kind: "ask_user_questions", payload: { version: 1, questionSet: {
       schema: "paperclip.question_set.v1", questions: [{ id: "scope", prompt: "Scope?", required: true, answerMode: "single_select", options: [{ id: "all", label: "All" }, { id: "selected", label: "Selected" }], customAnswer: { enabled: true }, textValidation: { minLength: 3 } }],
-    } } }, { userId: "local-board" });
+    } } }, { userId: defaultQuestionOwner(companyId) });
     if (created.kind !== "ask_user_questions") throw new Error("expected questions");
     const historicalPayload = structuredClone(created.payload);
     delete historicalPayload.questionSet!.questions[0].customAnswer;
     await db.update(issueThreadInteractions).set({ payload: historicalPayload }).where(eq(issueThreadInteractions.id, created.id));
-    await expect(interactionsSvc.answerQuestions(issue, created.id, { answers: [{ questionId: "scope", optionIds: ["paperclip_custom_answer"], otherText: "ab" }] }, { userId: "local-board" })).rejects.toThrow("at least 3");
-    const answered = await interactionsSvc.answerQuestions(issue, created.id, { answers: [{ questionId: "scope", optionIds: ["paperclip_custom_answer"], otherText: "Specific files" }] }, { userId: "local-board" });
+    await expect(interactionsSvc.answerQuestions(issue, created.id, { answers: [{ questionId: "scope", optionIds: ["paperclip_custom_answer"], otherText: "ab" }] }, { userId: defaultQuestionOwner(companyId) })).rejects.toThrow("at least 3");
+    const answered = await interactionsSvc.answerQuestions(issue, created.id, { answers: [{ questionId: "scope", optionIds: ["paperclip_custom_answer"], otherText: "Specific files" }] }, { userId: defaultQuestionOwner(companyId) });
     expect(answered.status).toBe("answered");
   });
 
@@ -504,6 +508,48 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
     expect(await db.select().from(issueQuestionResponseDeliveries)).toHaveLength(0);
   });
 
+  describe("ask_user_questions default addressee on board cards", () => {
+    async function boardCard(withOwner = true) {
+      const fixture = await seedSourceQuestionFixture({}, { withOwner });
+      return { ...fixture, scope: { id: fixture.issueId, companyId: fixture.companyId } };
+    }
+
+    it("falls back to the card's assignee user", async () => {
+      const f = await boardCard();
+      await seedQuestionUser(f.companyId, "paperclip-id:card-assignee");
+      await db.update(issues).set({ assigneeUserId: "paperclip-id:card-assignee" }).where(eq(issues.id, f.issueId));
+      const created = await interactionsSvc.create(f.scope, { ...questionCreateInput(f.runId), resolverPolicy: "human_only" }, { agentId: f.agentId });
+      expect(created.addresseeUserId).toBe("paperclip-id:card-assignee");
+    });
+
+    it("falls back to the company owner when the card has no assignee user", async () => {
+      const f = await boardCard();
+      await seedQuestionUser(f.companyId, "paperclip-id:plain-member");
+      const created = await interactionsSvc.create(f.scope, { ...questionCreateInput(f.runId), resolverPolicy: "human_only" }, { agentId: f.agentId });
+      expect(created.addresseeUserId).toBe(defaultQuestionOwner(f.companyId));
+    });
+
+    it("rejects with interaction_addressee_required when no human is resolvable", async () => {
+      const f = await boardCard(false);
+      await expect(interactionsSvc.create(f.scope, questionCreateInput(f.runId), { agentId: f.agentId }))
+        .rejects.toMatchObject({ status: 422, details: { code: "interaction_addressee_required" } });
+      expect(await db.select().from(issueThreadInteractions)).toHaveLength(0);
+    });
+
+    it("preserves an explicit addresseeUserId over the fallback", async () => {
+      const f = await boardCard();
+      await seedQuestionUser(f.companyId, "paperclip-id:explicit");
+      const created = await interactionsSvc.create(f.scope, { ...questionCreateInput(f.runId), addresseeUserId: "paperclip-id:explicit" }, { agentId: f.agentId });
+      expect(created.addresseeUserId).toBe("paperclip-id:explicit");
+    });
+
+    it("leaves chat issues on the conversation owner", async () => {
+      const fixture = await seedChatQuestion();
+      const created = await interactionsSvc.create({ id: fixture.issueId, companyId: fixture.companyId }, questionCreateInput(fixture.runId), { agentId: fixture.agentId });
+      expect(created.addresseeUserId).toBe(fixture.userId);
+    });
+  });
+
   it("does not infer chat recipients for confirmations or replace their explicit owner", async () => {
     const fixture = await seedChatQuestion();
     const scope = { id: fixture.issueId, companyId: fixture.companyId };
@@ -521,7 +567,7 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
     const input = { ...questionCreateInput(fixture.runId), resolverPolicy: "human_only" as const };
     const actor = { agentId: fixture.agentId };
     const open = await interactionsSvc.create(scope, input, actor);
-    expect(open.addresseeUserId).toBeNull();
+    expect(open.addresseeUserId).toBe(defaultQuestionOwner(fixture.companyId));
     const userId = "paperclip-id:task-recipient";
     await seedQuestionUser(fixture.companyId, userId);
     const addressed = await interactionsSvc.create(scope, { ...input, addresseeUserId: userId }, actor);
@@ -559,7 +605,7 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
 
   it("lets the implicit local board answer chat questions without an auth row", async () => {
     vi.stubEnv("PAPERCLIP_DEPLOYMENT_MODE", "local_trusted");
-    const fixture = await seedSourceQuestionFixture({});
+    const fixture = await seedSourceQuestionFixture({}, { withOwner: false });
     await db.update(issues).set({
       conversationAgentId: fixture.agentId, conversationUserId: "local-board", conversationState: "active",
       assigneeAgentId: fixture.agentId,
@@ -1517,6 +1563,7 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
     const issueId = randomUUID();
 
     await db.insert(companies).values(interactionCompanyRow(companyId));
+    await seedQuestionUser(companyId, defaultQuestionOwner(companyId), "owner");
     await instanceSettingsService(db).updateExperimental({ enableIsolatedWorkspaces: false });
 
     await db.insert(goals).values({
@@ -1566,7 +1613,7 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
         ],
       },
     }, {
-      userId: "local-board",
+      userId: defaultQuestionOwner(companyId),
     });
 
     const answered = await interactionsSvc.answerQuestions({
@@ -1583,7 +1630,7 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
       ],
       summaryMarkdown: "Ship Phase 1 with tests and docs.",
     }, {
-      userId: "local-board",
+      userId: defaultQuestionOwner(companyId),
     });
 
     expect(answered.status).toBe("answered");
@@ -1604,7 +1651,7 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
         { questionId: "scope", optionIds: ["phase-2"] },
       ],
     }, {
-      userId: "local-board",
+      userId: defaultQuestionOwner(companyId),
     })).rejects.toThrow("Interaction has already been resolved");
   });
 
@@ -1614,6 +1661,7 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
     const issueId = randomUUID();
 
     await db.insert(companies).values(interactionCompanyRow(companyId));
+    await seedQuestionUser(companyId, defaultQuestionOwner(companyId), "owner");
     await instanceSettingsService(db).updateExperimental({ enableIsolatedWorkspaces: false });
     await db.insert(goals).values({
       id: goalId,
@@ -1651,7 +1699,7 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
         }],
       },
     }, {
-      userId: "local-board",
+      userId: defaultQuestionOwner(companyId),
     });
 
     const cancelled = await interactionsSvc.cancelQuestions({
@@ -1660,7 +1708,7 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
     }, created.id, {
       reason: "Not needed anymore",
     }, {
-      userId: "local-board",
+      userId: defaultQuestionOwner(companyId),
     });
 
     expect(cancelled.status).toBe("cancelled");
@@ -1678,7 +1726,7 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
     }, created.id, {
       answers: [{ questionId: "scope", optionIds: ["phase-1"] }],
     }, {
-      userId: "local-board",
+      userId: defaultQuestionOwner(companyId),
     })).rejects.toThrow("Interaction has already been resolved");
   });
 
@@ -1996,6 +2044,7 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
     const runId = randomUUID();
 
     await db.insert(companies).values(interactionCompanyRow(companyId));
+    await seedQuestionUser(companyId, defaultQuestionOwner(companyId), "owner");
     await instanceSettingsService(db).updateExperimental({ enableIsolatedWorkspaces: false });
 
     await db.insert(goals).values({
@@ -2181,6 +2230,7 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
     const issueId = randomUUID();
     const agentId = randomUUID();
     await db.insert(companies).values(interactionCompanyRow(companyId));
+    await seedQuestionUser(companyId, defaultQuestionOwner(companyId), "owner");
     await db.insert(agents).values(activeCodexAgentRow(agentId, companyId, "Chief of staff", "chief_of_staff"));
     await db.insert(goals).values({
       id: goalId,
