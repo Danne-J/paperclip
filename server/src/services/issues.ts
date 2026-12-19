@@ -16937,6 +16937,7 @@ export function issueService(db: Db) {
         repo_url: string | null;
         repo_ref: string | null;
         default_ref: string | null;
+        default_completion_requirement: string | null;
         visibility: string;
         setup_command: string | null;
         cleanup_command: string | null;
@@ -17042,6 +17043,7 @@ export function issueService(db: Db) {
           repoUrl: ws.repo_url,
           repoRef: ws.repo_ref,
           defaultRef: ws.default_ref,
+          defaultCompletionRequirement: ws.default_completion_requirement ?? null,
           visibility: ws.visibility,
           setupCommand: ws.setup_command,
           cleanupCommand: ws.cleanup_command,
