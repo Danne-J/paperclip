@@ -186,7 +186,7 @@ describe("iMessage Photon channel control plane", () => {
       principalType: "user",
       principalId: userId,
       status: "active",
-      membershipRole: "owner",
+      membershipRole: "operator",
     });
     await db.insert(principalPermissionGrants).values({
       companyId,
@@ -2341,6 +2341,45 @@ describe("iMessage Photon channel control plane", () => {
       (row) => row.type === "group_chat" && row.availability === "unavailable",
     )).toHaveLength(2);
   }, 30_000);
+  it("addresses a group task ask to the source message sender, else the latest sender", async () => {
+    const t = await setup();
+    await t.start();
+    await t.qualify();
+    const group = photonChat("iMessage;+;native-group", true);
+    (group.participants as Array<(typeof group.participants)[number]>).push({ address: "+15555550102", service: "iMessage" });
+    t.chats.set(group.guid, group);
+    await t.deliver(photonEvent(3, group));
+    const resource = (await t.service.listResources(t.endpoint.id)).find((row) => row.type === "group_chat")!;
+    await t.service.replaceResources(t.endpoint.id, [{ id: resource.id, enabled: true }], t.userId);
+    await t.deliver(photonEvent(4, group));
+    const conversation = (await t.service.listConversations(t.endpoint.id)).find((row) => !row.isDirectMessage)!;
+    const second = randomUUID();
+    await db.insert(authUsers).values({ id: second, name: "Responder", email: `${second}@example.com`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() });
+    await db.insert(companyMemberships).values({ companyId: t.companyId, principalType: "user", principalId: second, status: "active", membershipRole: "operator" });
+    const later = photonEvent(5, group);
+    Object.assign(later.message, { sender: { address: "+15555550102", service: "iMessage" } });
+    await t.deliver(later);
+    await t.link("+15555550102", second);
+    const linked = photonEvent(6, group);
+    Object.assign(linked.message, { sender: { address: "+15555550102", service: "iMessage" } });
+    await t.deliver(linked);
+    const [sourceLink] = await db.select().from(chatMessageLinks).where(and(
+      eq(chatMessageLinks.endpointId, t.endpoint.id),
+      eq(chatMessageLinks.providerMessageId, "message-4"),
+    ));
+    const ask = (sourceCommentId?: string) => issueThreadInteractionService(db).create(
+      { id: conversation.issueId, companyId: t.companyId },
+      {
+        kind: "ask_user_questions",
+        sourceCommentId,
+        payload: { version: 1, questions: [{ id: "priority", prompt: "Priority?", selectionMode: "single", options: [{ id: "one", label: "One" }] }] },
+      },
+      { agentId: t.agentId },
+    );
+    expect((await ask(sourceLink.commentId!)).addresseeUserId).toBe(t.userId);
+    expect((await ask()).addresseeUserId).toBe(second);
+  });
+
   it.each(["active", "verifying"] as const)("reconstructs native continuation authority for a linked group responder (%s)", async (endpointStatus) => {
     const t = await setup();
     await t.start();

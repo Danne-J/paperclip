@@ -151,7 +151,6 @@ describeEmbeddedPostgres("chat channels: telegram chaos and stress", () => {
       { id: ctx.conversation.issueId, companyId: ctx.fixture.companyId },
       {
         kind: "ask_user_questions",
-        addresseeUserId: ctx.linkedUserId,
         title: "Select targets",
         summary: "Pick at least one deployment target",
         payload: {
@@ -295,7 +294,6 @@ describeEmbeddedPostgres("chat channels: telegram chaos and stress", () => {
       { id: ctx.conversation.issueId, companyId: ctx.fixture.companyId },
       {
         kind: "ask_user_questions",
-        addresseeUserId: ctx.linkedUserId,
         title: "Config path",
         summary: "Which file path should we check?",
         payload: {

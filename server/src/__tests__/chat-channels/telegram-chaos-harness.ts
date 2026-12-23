@@ -163,7 +163,6 @@ export function createTelegramChaosHarness(h: ChatChannelHarness) {
       wakeup,
       calls,
       chatId,
-      linkedUserId,
     };
   }
 

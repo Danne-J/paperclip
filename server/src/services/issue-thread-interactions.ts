@@ -36,6 +36,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -44,6 +45,10 @@ import {
   agents,
   assets,
   channels,
+  chatConversations,
+  chatDeliveries,
+  chatIdentityLinks,
+  chatMessageLinks,
   chatVoiceSessions,
   authUsers,
   companySecretProposals,
@@ -1019,6 +1024,45 @@ export async function assertInteractionAddresseeUserAvailable(
       code: "interaction_addressee_user_unavailable",
     });
   }
+}
+
+/**
+ * The Paperclip user linked to a task's external chat: the sender of the source
+ * message when there is one, otherwise of the latest inbound message.
+ */
+async function resolveBoundChatUserId(db: Db, companyId: string, issueId: string, sourceCommentId: string | null): Promise<string | null> {
+  // Postgres rejects a constant ORDER BY term, so the preference is only added with a source comment.
+  const fromSourceComment = sourceCommentId
+    ? [desc(sql`exists (select 1 from ${chatMessageLinks} where ${chatMessageLinks.deliveryId} = ${chatDeliveries.id} and ${chatMessageLinks.commentId} = ${sourceCommentId})`)]
+    : [];
+  const [row] = await db
+    .select({ userId: companyMemberships.principalId })
+    .from(chatConversations)
+    .innerJoin(chatDeliveries, and(
+      eq(chatDeliveries.companyId, chatConversations.companyId),
+      eq(chatDeliveries.conversationId, chatConversations.id),
+    ))
+    .innerJoin(chatIdentityLinks, and(
+      eq(chatIdentityLinks.companyId, chatDeliveries.companyId),
+      eq(chatIdentityLinks.endpointId, chatDeliveries.endpointId),
+      eq(chatIdentityLinks.principalId, chatDeliveries.principalId),
+      eq(chatIdentityLinks.status, "linked"),
+    ))
+    .innerJoin(companyMemberships, and(
+      eq(companyMemberships.companyId, chatIdentityLinks.companyId),
+      eq(companyMemberships.principalType, "user"),
+      eq(companyMemberships.principalId, chatIdentityLinks.paperclipUserId),
+      eq(companyMemberships.status, "active"),
+      sql`${companyMemberships.membershipRole} is distinct from 'viewer'`,
+    ))
+    .where(and(
+      eq(chatConversations.companyId, companyId),
+      eq(chatConversations.issueId, issueId),
+      notInArray(chatConversations.state, ["unavailable", "endpoint_removed"]),
+    ))
+    .orderBy(...fromSourceComment, desc(chatDeliveries.receivedAt))
+    .limit(1);
+  return row?.userId ?? null;
 }
 
 /** True when `userId` is an active user member of the company. */
@@ -5599,16 +5643,18 @@ export function issueThreadInteractionService(
           if (!issueRow || isTerminalIssueStatus(issueRow.status)) {
             throw conflict("Cannot create an interaction on a closed issue");
           }
-          // A human-directed question must name a human. Board cards have no
-          // chat owner, so fall back to the card's assignee user, then the
-          // company owner, and refuse rather than insert an orphan ask.
+          // A human-directed question must name a human. Without a conversation
+          // owner, prefer the linked chat user, then the card's assignee user,
+          // then the company owner, and refuse rather than insert an orphan ask.
           if (data.kind === "ask_user_questions" && !data.addresseeAgentId && !data.addresseeUserId) {
             // An inactive assignee would give a non-null addressee that is still
             // invisible, so only an active member qualifies.
             const assigneeUserId = (issueRow.assigneeUserId as string | null | undefined) ?? null;
-            const fallbackUserId = (await isActiveCompanyUser(tx as unknown as Db, issue.companyId, assigneeUserId))
-              ? assigneeUserId
-              : await resolveCompanyOwnerUserId(tx as unknown as Db, issue.companyId);
+            const fallbackUserId =
+              (await resolveBoundChatUserId(tx as unknown as Db, issue.companyId, issue.id, data.sourceCommentId ?? null))
+              ?? ((await isActiveCompanyUser(tx as unknown as Db, issue.companyId, assigneeUserId))
+                ? assigneeUserId
+                : await resolveCompanyOwnerUserId(tx as unknown as Db, issue.companyId));
             if (!fallbackUserId) {
               throw unprocessable("ask_user_questions requires an addressee", {
                 code: "interaction_addressee_required",

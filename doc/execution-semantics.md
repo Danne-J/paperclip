@@ -2455,6 +2455,14 @@ Callers opt into independent review with `not_creator` or human resolution with
 The legacy input aliases `board_or_agents` and `board_only` normalize to `anyone`
 and `human_only` for new writes.
 
+A user-directed `ask_user_questions` always names a user. An explicit addressee
+wins, and Agent Chat uses its conversation owner. Otherwise the server picks the
+linked chat user (the sender of the source message, else of the latest inbound
+message), then the task's assignee user, then the longest-standing company owner.
+Only active members qualify. With no such person the create fails with
+`422 interaction_addressee_required`. In a group chat, only that addressee can
+answer the question.
+
 Resolver policy is snapshotted with explicit/inherited provenance and an effective
 source (`requested`, `company_cap`, or `governed_action`). Existing ambiguous
 legacy rows are marked `legacy_inherited_restriction` and retain their old

@@ -537,11 +537,19 @@ describeEmbeddedPostgres("chat channels: telegram parity and Q01-Q11 interaction
 
   it("handles Q01/Q06 text questions via reply-to-message with validation feedback and single continuation", async () => {
     const ctx = await seedLinkedTelegramConversation();
+    const assigneeUserId = `telegram-card-assignee-${randomUUID()}`;
+    await db.insert(companyMemberships).values({
+      companyId: ctx.fixture.companyId,
+      principalType: "user",
+      principalId: assigneeUserId,
+      status: "active",
+      membershipRole: "operator",
+    });
+    await db.update(issues).set({ assigneeUserId }).where(eq(issues.id, ctx.conversation.issueId));
     const interaction = await issueThreadInteractionService(db).create(
       { id: ctx.conversation.issueId, companyId: ctx.fixture.companyId },
       {
         kind: "ask_user_questions",
-        addresseeUserId: ctx.linkedUserId,
         continuationPolicy: "wake_assignee",
         title: "Release tag",
         payload: {
@@ -565,6 +573,7 @@ describeEmbeddedPostgres("chat channels: telegram parity and Q01-Q11 interaction
       },
       { agentId: ctx.fixture.assignedAgentId },
     );
+    expect(interaction.addresseeUserId).toBe(ctx.linkedUserId);
     await ctx.service.processPendingPublications();
 
     const [pub] = await db
@@ -643,7 +652,6 @@ describeEmbeddedPostgres("chat channels: telegram parity and Q01-Q11 interaction
       { id: ctx.conversation.issueId, companyId: ctx.fixture.companyId },
       {
         kind: "ask_user_questions",
-        addresseeUserId: ctx.linkedUserId,
         continuationPolicy: "wake_assignee",
         title: "Region selection",
         payload: {
@@ -728,7 +736,6 @@ describeEmbeddedPostgres("chat channels: telegram parity and Q01-Q11 interaction
       { id: ctx.conversation.issueId, companyId: ctx.fixture.companyId },
       {
         kind: "ask_user_questions",
-        addresseeUserId: ctx.linkedUserId,
         continuationPolicy: "wake_assignee",
         title: "Target platforms",
         payload: {
@@ -825,7 +832,6 @@ describeEmbeddedPostgres("chat channels: telegram parity and Q01-Q11 interaction
       { id: ctx.conversation.issueId, companyId: ctx.fixture.companyId },
       {
         kind: "ask_user_questions",
-        addresseeUserId: ctx.linkedUserId,
         continuationPolicy: "wake_assignee",
         title: "Database engine",
         payload: {
