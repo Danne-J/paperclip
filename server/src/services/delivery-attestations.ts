@@ -39,7 +39,7 @@ export interface DeliveryAttestationRow {
   providerSignature: string;
 }
 
-type DeliveryAttestationInsert = Omit<DeliveryAttestationRow, "id" | "providerSignature" | "generatedAt"> & {
+type DeliveryAttestationInsert = Omit<DeliveryAttestationRow, "id" | "providerSignature" | "generatedAt" | "operationId" | "artifactIds"> & {
   operationId?: string | null;
   artifactIds?: string[];
 };
