@@ -2459,10 +2459,10 @@ A user-directed `ask_user_questions` always names a user. An explicit addressee
 wins, and Agent Chat uses its conversation owner. Otherwise the server picks the
 linked chat user (the sender of the source message, else of the latest inbound
 message), then the task's assignee user, then the longest-standing company owner.
-Only active members qualify, and outside `local_trusted` mode the placeholder
-`local-board` account never does. With no such person the create fails with
-`422 interaction_addressee_required`. In a group chat, only that addressee can
-answer the question. A pending interaction that has been dismissed is left out of
+Only active members qualify, viewers never do, and outside `local_trusted` mode
+neither does the placeholder `local-board` account. With no such person the create
+fails with `422 interaction_addressee_required`. Only the addressee can answer the
+question, on every surface including the board UI. A pending interaction that has been dismissed is left out of
 decision queue listings and their counts, even if it was queued earlier.
 
 Resolver policy is snapshotted with explicit/inherited provenance and an effective

@@ -539,6 +539,14 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
       expect(created.addresseeUserId).toBe(defaultQuestionOwner(f.companyId));
     });
 
+    it("skips a viewer assignee and uses the company owner", async () => {
+      const f = await boardCard();
+      await seedQuestionUser(f.companyId, "paperclip-id:viewer-assignee", "viewer");
+      await db.update(issues).set({ assigneeUserId: "paperclip-id:viewer-assignee" }).where(eq(issues.id, f.issueId));
+      const created = await interactionsSvc.create(f.scope, questionCreateInput(f.runId), { agentId: f.agentId });
+      expect(created.addresseeUserId).toBe(defaultQuestionOwner(f.companyId));
+    });
+
     it("never picks the unattended local-board account in authenticated mode", async () => {
       vi.stubEnv("PAPERCLIP_DEPLOYMENT_MODE", "authenticated");
       const f = await boardCard();
@@ -567,12 +575,19 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
         type: "board", source: "local_implicit", userId: "paperclip-id:card-assignee", companyIds: [f.companyId], isInstanceAdmin: false,
       })).map((item) => item.sourceId);
       expect(await questionsQueue()).toContain(created.id);
+      // The source behind a conversation's pending-question list.
+      const chatQuestions = async () => (await attentionService(db).taskQuestions(f.companyId, [f.issueId], {
+        actor: { type: "board", source: "local_implicit", userId: "paperclip-id:card-assignee", companyIds: [f.companyId], isInstanceAdmin: false },
+        userId: "paperclip-id:card-assignee",
+      })).map((item) => item.subject.id);
+      expect(await chatQuestions()).toContain(created.id);
       // pending + dismissed_at (TRY-4270 reconciliation of closed cards) is not queue material
       await db.update(issueThreadInteractions)
         .set({ dismissedAt: new Date(), dismissedByUserId: "paperclip-id:card-assignee" })
         .where(eq(issueThreadInteractions.id, created.id));
       expect(await find("paperclip-id:card-assignee")).toBeFalsy();
       expect(await questionsQueue()).not.toContain(created.id);
+      expect(await chatQuestions()).not.toContain(created.id);
     });
 
     it("rejects with interaction_addressee_required when no human is resolvable", async () => {

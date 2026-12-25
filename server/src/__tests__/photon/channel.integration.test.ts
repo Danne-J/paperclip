@@ -135,6 +135,7 @@ describe("iMessage Photon channel control plane", () => {
     );
   }, 30_000);
   afterEach(async () => {
+    vi.unstubAllEnvs();
     try {
       const results = [
         ...(await Promise.allSettled(connectionEventWorkers.splice(0).map(worker => worker.stop()))),
@@ -2393,7 +2394,7 @@ describe("iMessage Photon channel control plane", () => {
     expect((await ask()).addresseeUserId).toBe(second);
   });
 
-  it.each(["suspended", "missing", "other company"] as const)("never defaults a group task ask to a %s chat user", async (state) => {
+  it.each(["suspended", "missing", "other company", "unattended local-board"] as const)("never defaults a group task ask to a %s chat user", async (state) => {
     const t = await setup();
     await t.start();
     await t.qualify();
@@ -2422,6 +2423,13 @@ describe("iMessage Photon channel control plane", () => {
     const membership = and(eq(companyMemberships.companyId, t.companyId), eq(companyMemberships.principalId, t.userId));
     if (state === "suspended") {
       await db.update(companyMemberships).set({ status: "suspended" }).where(membership);
+    } else if (state === "unattended local-board") {
+      // A chat identity linked before the instance moved to authenticated mode.
+      vi.stubEnv("PAPERCLIP_DEPLOYMENT_MODE", "authenticated");
+      await db.insert(companyMemberships).values({ companyId: t.companyId, principalType: "user", principalId: "local-board", status: "active", membershipRole: "owner" })
+        .onConflictDoNothing();
+      await db.update(chatIdentityLinks).set({ paperclipUserId: "local-board" })
+        .where(and(eq(chatIdentityLinks.companyId, t.companyId), eq(chatIdentityLinks.paperclipUserId, t.userId)));
     } else if (state === "missing") {
       await db.delete(companyMemberships).where(membership);
     } else {

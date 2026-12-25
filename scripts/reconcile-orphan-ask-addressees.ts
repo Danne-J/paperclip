@@ -5,9 +5,10 @@
  *   pnpm tsx scripts/reconcile-orphan-ask-addressees.ts --dry-run [--company <id>]
  *   pnpm tsx scripts/reconcile-orphan-ask-addressees.ts [--company <id>]
  *
- * Orphan = status 'pending', no addressee, dismissed_at IS NULL.
+ * Orphan = kind 'ask_user_questions', status 'pending', no addressee, dismissed_at IS NULL.
+ * Other interaction kinds are never touched.
  * Per row, resolved human = the issue's assignee user if an active member of the
- * company, else the company's earliest-created active owner:
+ * company, (not a viewer), else the company's earliest-created active owner:
  *  - issue not terminal: set addressee_user_id to the resolved human.
  *  - issue done/cancelled: set dismissed_at + dismissed_by_user_id; status and
  *    addressee are untouched (the row stays in history, out of the queue).
@@ -40,7 +41,9 @@ export async function reconcileOrphanAskAddressees(
   const log = options.log ?? (() => {});
   const result: ReconcileResult = { scanned: 0, ids: [], remainingOrphans: 0, assigned: 0, dismissed: 0, unresolved: 0 };
   const owners = new Map<string, string | null>();
+  // Confirmations and suggestions have no addressee by design: never touch them.
   const conditions = [
+    eq(issueThreadInteractions.kind, "ask_user_questions"),
     eq(issueThreadInteractions.status, "pending"),
     isNull(issueThreadInteractions.addresseeUserId),
     isNull(issueThreadInteractions.addresseeAgentId),
@@ -87,6 +90,7 @@ export async function reconcileOrphanAskAddressees(
         .set(patch)
         .where(and(
           eq(issueThreadInteractions.id, row.id),
+          eq(issueThreadInteractions.kind, "ask_user_questions"),
           eq(issueThreadInteractions.status, "pending"),
           isNull(issueThreadInteractions.addresseeUserId),
           isNull(issueThreadInteractions.addresseeAgentId),

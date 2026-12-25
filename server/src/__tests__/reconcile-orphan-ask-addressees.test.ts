@@ -30,7 +30,7 @@ describeDb("reconcileOrphanAskAddressees", () => {
     await tempDb?.cleanup();
   });
 
-  async function seed(status: string, assigneeUserId: string | null, withOwner = true, assigneeStatus: "active" | "suspended" | null = null) {
+  async function seed(status: string, assigneeUserId: string | null, withOwner = true, assigneeStatus: "active" | "suspended" | null = null, assigneeRole = "member") {
     const companyId = randomUUID();
     const goalId = randomUUID();
     const issueId = randomUUID();
@@ -45,7 +45,7 @@ describeDb("reconcileOrphanAskAddressees", () => {
     }
     if (assigneeUserId && assigneeStatus) {
       await db.insert(authUsers).values({ id: assigneeUserId, name: "Assignee", email: `${randomUUID()}@example.test`, createdAt: new Date(), updatedAt: new Date() });
-      await db.insert(companyMemberships).values({ companyId, principalType: "user", principalId: assigneeUserId, membershipRole: "member", status: assigneeStatus });
+      await db.insert(companyMemberships).values({ companyId, principalType: "user", principalId: assigneeUserId, membershipRole: assigneeRole, status: assigneeStatus });
     }
     await db.insert(goals).values({ id: goalId, companyId, title: "g", level: "task", status: "active" });
     await db.insert(issues).values({ id: issueId, companyId, goalId, title: "card", status, priority: "medium", assigneeUserId });
@@ -56,6 +56,30 @@ describeDb("reconcileOrphanAskAddressees", () => {
     } as typeof issueThreadInteractions.$inferInsert).returning();
     return { companyId, issueId, owner, assignee: assigneeUserId, interactionId: row!.id };
   }
+
+  it("never assigns to a viewer and never touches other interaction kinds", async () => {
+    const viewer = await seed("in_review", `paperclip-id:viewer-${randomUUID()}`, true, "active", "viewer");
+    const closed = await seed("done", null);
+    const others = [];
+    for (const card of [viewer, closed]) {
+      for (const kind of ["request_confirmation", "suggest_tasks", "request_checkbox_confirmation"]) {
+        const [row] = await db.insert(issueThreadInteractions).values({
+          companyId: card.companyId, issueId: card.issueId, kind, status: "pending", continuationPolicy: "wake_assignee",
+          requestedResolverPolicy: "anyone", effectiveResolverPolicy: "anyone", payload: { version: 1 },
+        } as typeof issueThreadInteractions.$inferInsert).returning();
+        others.push(row!);
+      }
+    }
+
+    for (const card of [viewer, closed]) {
+      const result = await reconcileOrphanAskAddressees(db, { dryRun: false, companyId: card.companyId });
+      expect(result).toMatchObject({ scanned: 1, remainingOrphans: 0 });
+    }
+
+    const get = async (id: string) => (await db.select().from(issueThreadInteractions).where(eq(issueThreadInteractions.id, id)))[0]!;
+    expect((await get(viewer.interactionId)).addresseeUserId).toBe(viewer.owner);
+    for (const other of others) expect(await get(other.id)).toEqual(other);
+  });
 
   it("assigns open cards, dismisses closed ones, is idempotent, and supports dry-run", async () => {
     const open = await seed("in_review", null);

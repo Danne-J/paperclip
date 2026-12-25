@@ -1080,6 +1080,7 @@ async function resolveBoundChatUserId(db: Db, companyId: string, issueId: string
       eq(companyMemberships.principalId, chatIdentityLinks.paperclipUserId),
       eq(companyMemberships.status, "active"),
       sql`${companyMemberships.membershipRole} is distinct from 'viewer'`,
+      isUnattendedUser("local-board") ? ne(companyMemberships.principalId, "local-board") : undefined,
     ))
     .where(and(
       eq(chatConversations.companyId, companyId),
@@ -1096,7 +1097,7 @@ function isUnattendedUser(userId: string) {
   return userId === "local-board" && resolveDeploymentMode() !== "local_trusted";
 }
 
-/** True when `userId` is an active user member of the company who can be asked. */
+/** True when `userId` is an active, non-viewer user member of the company, so can be asked. */
 export async function isActiveCompanyUser(db: Db, companyId: string, userId: string | null | undefined): Promise<boolean> {
   if (!userId || isUnattendedUser(userId)) return false;
   const [row] = await db
@@ -1107,6 +1108,7 @@ export async function isActiveCompanyUser(db: Db, companyId: string, userId: str
       eq(companyMemberships.principalType, "user"),
       eq(companyMemberships.principalId, userId),
       eq(companyMemberships.status, "active"),
+      sql`${companyMemberships.membershipRole} is distinct from 'viewer'`,
     ))
     .limit(1);
   return !!row;
