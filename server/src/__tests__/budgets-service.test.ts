@@ -13,7 +13,7 @@ import {
   heartbeatRuns,
   projects,
 } from "@paperclipai/db";
-import { budgetService, deliverBudgetEnforcement, hasPendingBudgetEnforcement } from "../services/budgets.ts";
+import { budgetService, deliverBudgetEnforcement, flushBudgetEvaluationWork, hasPendingBudgetEnforcement } from "../services/budgets.ts";
 import {
   getEmbeddedPostgresTestSupport,
   startEmbeddedPostgresTestDatabase,
@@ -23,6 +23,7 @@ const mockLogActivity = vi.hoisted(() => vi.fn());
 
 vi.mock("../services/activity-log.js", () => ({
   logActivity: mockLogActivity,
+  persistActivity: vi.fn(async () => ({ activity: null, publication: null })),
 }));
 
 // Budget behavior is exercised against PostgreSQL below and in
@@ -180,6 +181,7 @@ describeEmbeddedPostgres("budgetService release gate enforcement", () => {
     const softEvent = await insertCostEvent({ companyId, agentId, costCents: 80 });
     await service.evaluateCostEvent(softEvent);
     await service.evaluateCostEvent(softEvent);
+    await flushBudgetEvaluationWork(db, { companyId });
 
     let incidentRows = await db
       .select()
@@ -205,6 +207,7 @@ describeEmbeddedPostgres("budgetService release gate enforcement", () => {
     const hardEvent = await insertCostEvent({ companyId, agentId, costCents: 25 });
     await service.evaluateCostEvent(hardEvent);
     await service.evaluateCostEvent(hardEvent);
+    await flushBudgetEvaluationWork(db, { companyId });
 
     incidentRows = await db
       .select()
@@ -327,6 +330,7 @@ describeEmbeddedPostgres("budgetService release gate enforcement", () => {
     const event = await insertCostEvent({ companyId, agentId, projectId, costCents: 125 });
     await service.evaluateCostEvent(event);
     await service.evaluateCostEvent(event);
+    await flushBudgetEvaluationWork(db, { companyId });
 
     const incidentRows = await db
       .select()
@@ -425,6 +429,7 @@ describeEmbeddedPostgres("budgetService release gate enforcement", () => {
     await service.upsertPolicy(companyId, { scopeType: "project", scopeId: projectId,
       amount: 100, windowKind: "lifetime" }, "board");
     await service.evaluateCostEvent(await insertCostEvent({ companyId, agentId, projectId, costCents: 125 }));
+    await flushBudgetEvaluationWork(db, { companyId });
     expect(await hasPendingBudgetEnforcement(db)).toBe(true);
     expect(cancelWorkForScope).not.toHaveBeenCalled();
     await service.upsertPolicy(companyId, { scopeType: "project", scopeId: projectId,
@@ -442,6 +447,7 @@ describeEmbeddedPostgres("budgetService release gate enforcement", () => {
       amount: 100, windowKind: "lifetime" }, "board");
     const event = await insertCostEvent({ companyId, agentId, projectId, costCents: 125 });
     await service.evaluateCostEvent(event);
+    await flushBudgetEvaluationWork(db, { companyId });
     const cancelWorkForScope = vi.fn().mockRejectedValueOnce(new Error("Controlled stop delivery failure")).mockResolvedValue(undefined);
     await deliverBudgetEnforcement(db, { cancelWorkForScope }, companyId);
     expect(await hasPendingBudgetEnforcement(db)).toBe(true);
