@@ -32,7 +32,7 @@
     "test:run:serialized": "node scripts/ensure-workspace-package-links.mjs && node scripts/ensure-plugin-build-deps.mjs && node scripts/run-vitest-stable.mjs --mode serialized",
     "db:generate": "pnpm --filter @paperclipai/db generate",
     "db:migrate": "pnpm --filter @paperclipai/db migrate",
-    "interactions:reconcile-orphan-asks": "pnpm run preflight:workspace-links && tsx scripts/reconcile-orphan-ask-addressees.ts",
+    "interactions:reconcile-orphan-asks": "pnpm run preflight:workspace-links && node server/node_modules/tsx/dist/cli.mjs scripts/reconcile-orphan-ask-addressees.ts",
     "issue-references:backfill": "pnpm run preflight:workspace-links && tsx scripts/backfill-issue-reference-mentions.ts",
     "secrets:migrate-inline-env": "tsx scripts/migrate-inline-env-secrets.ts",
     "db:backup": "./scripts/backup-db.sh",
