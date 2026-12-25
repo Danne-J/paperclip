@@ -15,7 +15,7 @@
  * written per change in the same transaction. After a real run the script
  * asserts no orphan is left and exits non-zero on mismatch. Idempotent.
  */
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "../server/node_modules/drizzle-orm/index.js";
 import { pathToFileURL } from "node:url";
 import { activityLog, companyMemberships, createDb, issueThreadInteractions, issues } from "../packages/db/src/index.js";
 import type { Db } from "../packages/db/src/index.js";

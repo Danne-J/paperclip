@@ -45,7 +45,6 @@ describeEmbeddedPostgres("chat channels: telegram checkbox redelivery", () => {
       { id: ctx.conversation.issueId, companyId: ctx.fixture.companyId },
       {
         kind: "ask_user_questions",
-        addresseeUserId: ctx.linkedUserId,
         title: "Select regions",
         summary: "Pick deployment regions",
         payload: {

@@ -1,3 +1,4 @@
+import { attentionService } from "../../services/attention.js";
 import { createChatSdkStatePersistence } from "../../services/chat-channels/sdk-state.js";
 import type { PhotonCheckpointAuthority } from "../../services/chat-channels/imessage-photon/external-owner.js";
 import { credentialFingerprint } from "../../services/chat-channels/credential-fingerprint.js";
@@ -133,15 +134,24 @@ describe("iMessage Photon channel control plane", () => {
     );
   }, 30_000);
   afterEach(async () => {
-    await Promise.all(connectionEventWorkers.splice(0).map(worker => worker.stop()));
-    await Promise.all(coordinators.splice(0).map(coordinator => coordinator.stop()));
-    await Promise.all(services.splice(0).map((service) => service.shutdown()));
-    for (const id of companyIds.splice(0))
-      await db
-        .update(chatEndpoints)
-        .set({ status: "archived" })
-        .where(eq(chatEndpoints.companyId, id));
-    vi.restoreAllMocks();
+    try {
+      const results = [
+        ...(await Promise.allSettled(connectionEventWorkers.splice(0).map(worker => worker.stop()))),
+        ...(await Promise.allSettled(coordinators.splice(0).map(coordinator => coordinator.stop()))),
+        ...(await Promise.allSettled(services.splice(0).map((service) => service.shutdown()))),
+      ];
+      for (const id of companyIds.splice(0))
+        await db
+          .update(chatEndpoints)
+          .set({ status: "archived" })
+          .where(eq(chatEndpoints.companyId, id));
+      const firstRejection = results.find(
+        (result): result is PromiseRejectedResult => result.status === "rejected",
+      );
+      if (firstRejection) throw firstRejection.reason;
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
   afterAll(async () => {
     await db?.$client.end({ timeout: 1 });
@@ -329,10 +339,12 @@ describe("iMessage Photon channel control plane", () => {
         endpoint.id,
         principal.principalId,
         1800,
+        null,
       );
       await service.confirmIdentityLink(
         new URL(intent.confirmationUrl).searchParams.get("token")!,
         person,
+        null,
       );
     };
     const start = async () => {
@@ -1713,8 +1725,8 @@ describe("iMessage Photon channel control plane", () => {
     const [connectionBefore] = await db.select().from(toolConnections).where(eq(toolConnections.id, t.endpoint.connectionId));
     if (!before || !connectionBefore) throw new Error("Missing configured Photon endpoint");
     const wakeups = t.wakeup.mock.calls.length;
-    const deliveredBefore = await db.select({ id: chatDeliveries.id }).from(chatDeliveries)
-      .where(eq(chatDeliveries.endpointId, t.endpoint.id));
+    const deliveredBefore = (await db.select({ id: chatDeliveries.id }).from(chatDeliveries)
+      .where(eq(chatDeliveries.endpointId, t.endpoint.id))).map((row) => row.id).sort();
     await t.service.configure(t.endpoint.id, { action: "pause" }, t.userId);
     const [paused] = await db.select().from(chatEndpoints).where(eq(chatEndpoints.id, t.endpoint.id));
     if (!paused) throw new Error("Missing paused Photon endpoint");
@@ -1738,8 +1750,8 @@ describe("iMessage Photon channel control plane", () => {
     // local receiver's catch-up cutoff is deliberately not the tested boundary.
     await t.deliver(duringPause);
     expect(t.wakeup.mock.calls.length, "pause-window input must not create useful work after resume").toBe(wakeups);
-    expect(await db.select({ id: chatDeliveries.id }).from(chatDeliveries)
-      .where(eq(chatDeliveries.endpointId, t.endpoint.id))).toEqual(deliveredBefore);
+    expect((await db.select({ id: chatDeliveries.id }).from(chatDeliveries)
+      .where(eq(chatDeliveries.endpointId, t.endpoint.id))).map((row) => row.id).sort()).toEqual(deliveredBefore);
     expect(t.f.client.chats.get).toHaveBeenCalledTimes(providerReads);
     const boundary = { ...photonEvent(4, t.f.chat, "Exactly at the resumed boundary"), occurredAt: new Date(cutoff) };
     await t.deliver(boundary);
@@ -2378,6 +2390,49 @@ describe("iMessage Photon channel control plane", () => {
     );
     expect((await ask(sourceLink.commentId!)).addresseeUserId).toBe(t.userId);
     expect((await ask()).addresseeUserId).toBe(second);
+  });
+
+  it.each(["suspended", "missing", "other company"] as const)("never defaults a group task ask to a %s chat user", async (state) => {
+    const t = await setup();
+    await t.start();
+    await t.qualify();
+    const group = photonChat("iMessage;+;native-group", true);
+    t.chats.set(group.guid, group);
+    await t.deliver(photonEvent(3, group));
+    const resource = (await t.service.listResources(t.endpoint.id)).find((row) => row.type === "group_chat")!;
+    await t.service.replaceResources(t.endpoint.id, [{ id: resource.id, enabled: true }], t.userId);
+    await t.deliver(photonEvent(4, group));
+    const conversation = (await t.service.listConversations(t.endpoint.id)).find((row) => !row.isDirectMessage)!;
+    const owner = randomUUID();
+    await db.insert(authUsers).values({ id: owner, name: "Owner", email: `${owner}@example.com`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() });
+    await db.insert(companyMemberships).values({ companyId: t.companyId, principalType: "user", principalId: owner, status: "active", membershipRole: "owner" });
+    const ask = (addresseeUserId?: string) => issueThreadInteractionService(db).create(
+      { id: conversation.issueId, companyId: t.companyId },
+      {
+        kind: "ask_user_questions",
+        addresseeUserId,
+        payload: { version: 1, questions: [{ id: "priority", prompt: "Priority?", selectionMode: "single", options: [{ id: "one", label: "One" }] }] },
+      },
+      { agentId: t.agentId },
+    );
+    expect((await ask()).addresseeUserId).toBe(t.userId);
+    expect((await ask(owner)).addresseeUserId).toBe(owner);
+
+    const membership = and(eq(companyMemberships.companyId, t.companyId), eq(companyMemberships.principalId, t.userId));
+    if (state === "suspended") {
+      await db.update(companyMemberships).set({ status: "suspended" }).where(membership);
+    } else if (state === "missing") {
+      await db.delete(companyMemberships).where(membership);
+    } else {
+      const otherCompanyId = randomUUID();
+      await db.insert(companies).values({ id: otherCompanyId, name: "Other", issuePrefix: `O${otherCompanyId.slice(0, 6).toUpperCase()}` });
+      await db.update(companyMemberships).set({ companyId: otherCompanyId }).where(membership);
+    }
+
+    const created = await ask();
+    expect(created.addresseeUserId).toBe(owner);
+    const mine = await attentionService(db).list(t.companyId, { userId: owner, view: "mine" });
+    expect(mine.items.map((item) => item.subject.id)).toContain(created.id);
   });
 
   it.each(["active", "verifying"] as const)("reconstructs native continuation authority for a linked group responder (%s)", async (endpointStatus) => {
