@@ -2461,7 +2461,8 @@ linked chat user (the sender of the source message, else of the latest inbound
 message), then the task's assignee user, then the longest-standing company owner.
 Only active members qualify. With no such person the create fails with
 `422 interaction_addressee_required`. In a group chat, only that addressee can
-answer the question.
+answer the question. A pending interaction that has been dismissed is left out of
+decision queue listings and their counts, even if it was queued earlier.
 
 Resolver policy is snapshotted with explicit/inherited provenance and an effective
 source (`requested`, `company_cap`, or `governed_action`). Existing ambiguous

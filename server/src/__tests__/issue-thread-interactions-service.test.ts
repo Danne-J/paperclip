@@ -47,6 +47,7 @@ import { issueService } from "../services/issues.js";
 import * as productTelemetry from "../services/product-telemetry.js";
 import { issueThreadInteractionService } from "../services/issue-thread-interactions.js";
 import { attentionService } from "../services/attention.js";
+import { decisionQueueService } from "../services/decision-queues.js";
 import { presentReviewQuestion } from "../services/question-interaction-answers.js";
 import { agentService } from "../services/agents.js";
 
@@ -547,11 +548,16 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
         .items.find((item) => item.sourceKind === "issue_thread_interaction" && item.subject.id === created.id);
       expect(await find("paperclip-id:card-assignee", "mine")).toBeTruthy();
       expect(await find(defaultQuestionOwner(f.companyId), "mine")).toBeFalsy();
+      const questionsQueue = async () => (await decisionQueueService(db).listItems(f.companyId, "questions", {
+        type: "board", source: "local_implicit", userId: "paperclip-id:card-assignee", companyIds: [f.companyId], isInstanceAdmin: false,
+      })).map((item) => item.sourceId);
+      expect(await questionsQueue()).toContain(created.id);
       // pending + dismissed_at (TRY-4270 reconciliation of closed cards) is not queue material
       await db.update(issueThreadInteractions)
         .set({ dismissedAt: new Date(), dismissedByUserId: "paperclip-id:card-assignee" })
         .where(eq(issueThreadInteractions.id, created.id));
       expect(await find("paperclip-id:card-assignee")).toBeFalsy();
+      expect(await questionsQueue()).not.toContain(created.id);
     });
 
     it("rejects with interaction_addressee_required when no human is resolvable", async () => {

@@ -1,4 +1,5 @@
 import { attentionService } from "../../services/attention.js";
+import { decisionQueueService } from "../../services/decision-queues.js";
 import { createChatSdkStatePersistence } from "../../services/chat-channels/sdk-state.js";
 import type { PhotonCheckpointAuthority } from "../../services/chat-channels/imessage-photon/external-owner.js";
 import { credentialFingerprint } from "../../services/chat-channels/credential-fingerprint.js";
@@ -2433,6 +2434,10 @@ describe("iMessage Photon channel control plane", () => {
     expect(created.addresseeUserId).toBe(owner);
     const mine = await attentionService(db).list(t.companyId, { userId: owner, view: "mine" });
     expect(mine.items.map((item) => item.subject.id)).toContain(created.id);
+    const queued = await decisionQueueService(db).listItems(t.companyId, "questions", {
+      type: "board", source: "local_implicit", userId: owner, companyIds: [t.companyId], isInstanceAdmin: false,
+    });
+    expect(queued.map((item) => item.sourceId)).toContain(created.id);
   });
 
   it.each(["active", "verifying"] as const)("reconstructs native continuation authority for a linked group responder (%s)", async (endpointStatus) => {
