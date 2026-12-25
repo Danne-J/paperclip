@@ -13,6 +13,7 @@ import { assignedToolName as nativeAssignedToolName } from "../services/native-r
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  authUsers,
   activityLog,
   agents,
   agentWakeupRequests,
@@ -5594,6 +5595,8 @@ rl.on("line", (line) => {
 
   async function startRemoteCallWithControlledBody(respond: (body: ReadableStream<Uint8Array>) => Response, waitForRead = true) {
     const company = await createCompany(db);
+    await db.insert(authUsers).values({ id: "board-user", name: "Owner", email: "board-user@example.test", createdAt: new Date(), updatedAt: new Date() }).onConflictDoNothing();
+    await db.insert(companyMemberships).values({ companyId: company.id, principalType: "user", principalId: "board-user", status: "active", membershipRole: "owner" });
     const agent = await createAgent(db, company.id);
     const { run } = await createIssueAndRun(db, company.id, agent.id);
     await createRemoteMcpTool(db, company.id);

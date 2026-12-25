@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  authUsers,
   activityLog,
   agentWakeupRequests,
   toolActionDeliveries,
@@ -519,6 +520,8 @@ describeToolGatewayEmbeddedPostgres("tool gateway service: remote errors and eli
 
   it("maps remote MCP elicitation to a durable issue interaction", async () => {
     const { company, agent, run } = await createRunFixture(db);
+    await db.insert(authUsers).values({ id: "board-user", name: "Owner", email: "board-user@example.test", createdAt: new Date(), updatedAt: new Date() }).onConflictDoNothing();
+    await db.insert(companyMemberships).values({ companyId: company.id, principalType: "user", principalId: "board-user", status: "active", membershipRole: "owner" });
     await createRemoteMcpToolFixture(db, company.id);
     await db.insert(toolPolicies).values(readPolicyRow(company, "Allow read tools"));
     const originalFetch = globalThis.fetch;

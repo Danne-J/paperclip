@@ -539,6 +539,21 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
       expect(created.addresseeUserId).toBe(defaultQuestionOwner(f.companyId));
     });
 
+    it("never picks the unattended local-board account in authenticated mode", async () => {
+      vi.stubEnv("PAPERCLIP_DEPLOYMENT_MODE", "authenticated");
+      const f = await boardCard();
+      await db.insert(companyMemberships).values({
+        companyId: f.companyId, principalType: "user", principalId: "local-board", membershipRole: "owner",
+        status: "active", createdAt: new Date("2000-01-01T00:00:00Z"),
+      }).onConflictDoUpdate({
+        target: [companyMemberships.companyId, companyMemberships.principalType, companyMemberships.principalId],
+        set: { createdAt: new Date("2000-01-01T00:00:00Z") },
+      });
+      await db.update(issues).set({ assigneeUserId: "local-board" }).where(eq(issues.id, f.issueId));
+      const created = await interactionsSvc.create(f.scope, questionCreateInput(f.runId), { agentId: f.agentId });
+      expect(created.addresseeUserId).toBe(defaultQuestionOwner(f.companyId));
+    });
+
     it("surfaces the created ask in the resolved user's attention feed, and hides it once dismissed", async () => {
       const f = await boardCard();
       await seedQuestionUser(f.companyId, "paperclip-id:card-assignee");

@@ -17,9 +17,10 @@
  */
 import { and, eq, isNull } from "../server/node_modules/drizzle-orm/index.js";
 import { pathToFileURL } from "node:url";
-import { activityLog, companyMemberships, createDb, issueThreadInteractions, issues } from "../packages/db/src/index.js";
+import { activityLog, createDb, issueThreadInteractions, issues } from "../packages/db/src/index.js";
 import type { Db } from "../packages/db/src/index.js";
 import { loadConfig } from "../server/src/config.js";
+import { isActiveCompanyUser, resolveCompanyOwnerUserId } from "../server/src/services/issue-thread-interactions.js";
 
 const TERMINAL = new Set(["done", "cancelled"]);
 
@@ -30,39 +31,6 @@ export interface ReconcileResult {
   assigned: number;
   dismissed: number;
   unresolved: number;
-}
-
-async function activeAssignee(db: Db, companyId: string, userId: string | null) {
-  if (!userId) return null;
-  const [row] = await db
-    .select({ id: companyMemberships.id })
-    .from(companyMemberships)
-    .where(and(
-      eq(companyMemberships.companyId, companyId),
-      eq(companyMemberships.principalType, "user"),
-      eq(companyMemberships.principalId, userId),
-      eq(companyMemberships.status, "active"),
-    ))
-    .limit(1);
-  return row ? userId : null;
-}
-
-async function companyOwner(db: Db, companyId: string, cache: Map<string, string | null>) {
-  if (cache.has(companyId)) return cache.get(companyId)!;
-  const [row] = await db
-    .select({ principalId: companyMemberships.principalId })
-    .from(companyMemberships)
-    .where(and(
-      eq(companyMemberships.companyId, companyId),
-      eq(companyMemberships.principalType, "user"),
-      eq(companyMemberships.membershipRole, "owner"),
-      eq(companyMemberships.status, "active"),
-    ))
-    .orderBy(companyMemberships.createdAt)
-    .limit(1);
-  const owner = row?.principalId ?? null;
-  cache.set(companyId, owner);
-  return owner;
 }
 
 export async function reconcileOrphanAskAddressees(
@@ -93,7 +61,10 @@ export async function reconcileOrphanAskAddressees(
   result.scanned = orphans.length;
 
   for (const row of orphans) {
-    const human = (await activeAssignee(db, row.companyId, row.assigneeUserId)) ?? (await companyOwner(db, row.companyId, owners));
+    if (!owners.has(row.companyId)) owners.set(row.companyId, await resolveCompanyOwnerUserId(db, row.companyId));
+    const human = (await isActiveCompanyUser(db, row.companyId, row.assigneeUserId))
+      ? row.assigneeUserId
+      : owners.get(row.companyId);
     if (!human) {
       result.unresolved++;
       log(`SKIP ${row.id} (issue ${row.issueId}): no assignee user or company owner`);

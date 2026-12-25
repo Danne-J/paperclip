@@ -1091,9 +1091,14 @@ async function resolveBoundChatUserId(db: Db, companyId: string, issueId: string
   return row?.userId ?? null;
 }
 
-/** True when `userId` is an active user member of the company. */
+/** `local-board` passes permission checks in every mode, but outside local_trusted nobody signs in as it. */
+function isUnattendedUser(userId: string) {
+  return userId === "local-board" && resolveDeploymentMode() !== "local_trusted";
+}
+
+/** True when `userId` is an active user member of the company who can be asked. */
 export async function isActiveCompanyUser(db: Db, companyId: string, userId: string | null | undefined): Promise<boolean> {
-  if (!userId) return false;
+  if (!userId || isUnattendedUser(userId)) return false;
   const [row] = await db
     .select({ id: companyMemberships.id })
     .from(companyMemberships)
@@ -1119,7 +1124,9 @@ export async function resolveCompanyOwnerUserId(db: Db, companyId: string): Prom
       eq(companyMemberships.status, "active"),
     ));
   // A company normally has one owner; if several exist, the longest-standing wins.
-  const [owner] = [...rows].sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt));
+  const [owner] = rows
+    .filter((row) => !isUnattendedUser(row.principalId))
+    .sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt));
   return owner?.principalId ?? null;
 }
 

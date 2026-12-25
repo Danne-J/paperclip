@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { agents, approvals, companies, companyMemberships, createDb, decisions, heartbeatRuns, issueApprovals, issueComments, issueQuestionResponseDeliveries, issues, issueThreadInteractions } from "@paperclipai/db";
+import { authUsers, agents, approvals, companies, companyMemberships, createDb, decisions, heartbeatRuns, issueApprovals, issueComments, issueQuestionResponseDeliveries, issues, issueThreadInteractions } from "@paperclipai/db";
 import type { PrpStructuredRunResult } from "../../vendor/paperclip-runner/index.js";
 import { startRecoveryPostgres } from "../../__tests__/helpers/recovery-postgres.js";
 import { assertNativeHumanBlockerRequest } from "./native-human-blocker-feedback.js";
@@ -32,7 +32,8 @@ describe("human blocker request admission", () => {
     await db.insert(heartbeatRuns).values({ id: runId, companyId, agentId, nativeIssueId: issueId,
       runtimeMode: "native", status: "running", contextSnapshot: { issueId } });
     await db.update(issues).set({ executionRunId: runId }).where(eq(issues.id, issueId));
-    await db.insert(companyMemberships).values({ companyId, principalType: "user", principalId: "release-owner", status: "active" });
+    await db.insert(authUsers).values({ id: "release-owner", name: "Owner", email: "release-owner@example.test", createdAt: new Date(), updatedAt: new Date() }).onConflictDoNothing();
+    await db.insert(companyMemberships).values({ companyId, principalType: "user", principalId: "release-owner", status: "active", membershipRole: "owner" });
     return { companyId, issueId, agentId, runId, conversationMode: false };
   }
 

@@ -1343,6 +1343,8 @@ describe("PaperclipRunnerToolAuthority", () => {
       name: "Question invocation",
       issuePrefix: answerMode === "choice" ? "RQA" : answerMode === "text" ? "RQT" : "RQM",
     });
+    await db.insert(authUsers).values({ id: "question-owner", name: "Owner", email: "question-owner@example.test", createdAt: new Date(), updatedAt: new Date() }).onConflictDoNothing();
+    await db.insert(companyMemberships).values({ companyId: binding.companyId, principalType: "user", principalId: "question-owner", status: "active", membershipRole: "owner" });
     await db.insert(agents).values({
       id: binding.agentId,
       companyId: binding.companyId,
