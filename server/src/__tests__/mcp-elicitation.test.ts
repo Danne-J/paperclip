@@ -7,6 +7,7 @@ import {
   activityLog,
   agents,
   approvals,
+  authUsers,
   toolActionRequests,
   companies,
   companyMemberships,
@@ -311,7 +312,8 @@ const support = await getEmbeddedPostgresTestSupport();
 
   async function setup(handle: (url: string, init: RequestInit) => Promise<Response>, input: { askFirst?: string[] } = {}) {
     const [org] = await db.insert(companies).values({ name: `Elicit ${randomUUID()}`, issuePrefix: `E${randomUUID().slice(0, 5)}` }).returning();
-    await db.insert(companyMemberships).values({ companyId: org!.id, principalType: "user", principalId: actor.actorId, status: "active", membershipRole: "admin" });
+    await db.insert(authUsers).values({ id: actor.actorId, name: "Elicit user", email: `${randomUUID()}@example.test`, createdAt: new Date(), updatedAt: new Date() }).onConflictDoNothing();
+    await db.insert(companyMemberships).values({ companyId: org!.id, principalType: "user", principalId: actor.actorId, status: "active", membershipRole: "owner" });
     const [agent] = await db.insert(agents).values({ companyId: org!.id, name: "Ticket agent", role: "engineer", adapterType: "process", adapterConfig: {}, runtimeConfig: {} }).returning();
     const [project] = await db.insert(projects).values({ companyId: org!.id, name: "Tickets" }).returning();
     const [issue] = await db.insert(issues).values({ companyId: org!.id, projectId: project!.id, title: "File the bug", status: "in_progress", assigneeAgentId: agent!.id }).returning();

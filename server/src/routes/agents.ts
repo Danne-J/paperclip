@@ -8355,7 +8355,7 @@ function inlineAgentFileMimeType(filename: string): string | null {
   });
 
   router.get("/heartbeat-runs/:runId/delivery-attestations", async (req, res) => {
-    const runId = req.params.runId as string;
+    const runId = readHeartbeatRunId(req);
     const run = await getAccessibleResource(req, res, heartbeat.getRun(runId), "Heartbeat run not found");
     if (!run) return;
 

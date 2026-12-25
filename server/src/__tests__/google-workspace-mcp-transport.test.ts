@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  agents, companies, companyMemberships, createDb, heartbeatRuns, issues, issueThreadInteractions,
+  agents, authUsers, companies, companyMemberships, createDb, heartbeatRuns, issues, issueThreadInteractions,
   toolAccessAuditEvents, toolActionRequests, toolCallEvents, toolCatalogEntries, toolInvocations, toolPolicies, toolProfileEntries,
 } from "@paperclipai/db";
 import {
@@ -209,6 +209,7 @@ const support = await getEmbeddedPostgresTestSupport();
     const permissions = (options.permissions ?? DEFAULT_PERMISSIONS).map(scope);
     const [company] = await db.insert(companies).values({ name: `Google MCP ${randomUUID()}`, issuePrefix: `GM${randomUUID().slice(0, 6).toUpperCase()}` }).returning();
     const userId = `google-mcp-${randomUUID()}`;
+    await db.insert(authUsers).values({ id: userId, name: "MCP user", email: `${randomUUID()}@example.test`, createdAt: new Date(), updatedAt: new Date() }).onConflictDoNothing();
     await db.insert(companyMemberships).values({ companyId: company!.id, principalType: "user", principalId: userId, status: "active", membershipRole: "owner" });
     const actor = { actorType: "user" as const, actorId: userId };
     const credentials = () => ({

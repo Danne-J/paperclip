@@ -266,7 +266,7 @@ describeEmbeddedPostgres("issue queued-comment routes", () => {
     const service = issueThreadInteractionService(db);
     const issue = { id: seeded.issueId, companyId: seeded.companyId };
     const interaction = await service.create(issue, kind === "questions" ? {
-      kind: "ask_user_questions", resolverPolicy: "board_or_agents", payload: { version: 1,
+      kind: "ask_user_questions", resolverPolicy: "board_or_agents", addresseeAgentId: seeded.agentId, payload: { version: 1,
         questions: [{ id: "scope", prompt: "Choose scope", selectionMode: "single", options: [{ id: "first", label: "First" }] }],
       },
     } : {

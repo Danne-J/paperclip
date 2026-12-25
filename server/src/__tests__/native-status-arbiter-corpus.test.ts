@@ -50,6 +50,8 @@ import {
   toolConnections,
   workAssessments,
   workspaceOperations,
+  authUsers,
+  companyMemberships,
 } from "@paperclipai/db";
 import type { NativeEvidenceAssessment } from "../services/native-runtime/evidence-classifier.js";
 import { classifyNativeEvidence } from "../services/native-runtime/evidence-classifier.js";
@@ -426,6 +428,10 @@ describe("P6-31 Section 18.13 executable status-authority corpus", () => {
     db = createDb(external ?? temporary!.connectionString);
     await db.insert(companies).values({ id: companyId, name: "Status corpus", issuePrefix: `PSC${companyId.replaceAll("-", "").toUpperCase()}` });
     await db.insert(companies).values({ id: outsideCompanyId, name: "Outside corpus", issuePrefix: `OUT${outsideCompanyId.replaceAll("-", "").toUpperCase()}` });
+    // Questions on board cards need a resolvable human: the company owner.
+    const corpusOwnerId = `paperclip-id:owner-${companyId}`;
+    await db.insert(authUsers).values({ id: corpusOwnerId, name: "Corpus owner", email: `${randomUUID()}@example.test`, createdAt: new Date(), updatedAt: new Date() });
+    await db.insert(companyMemberships).values({ companyId, principalType: "user", principalId: corpusOwnerId, status: "active", membershipRole: "owner" });
     await db.insert(agents).values([
       {
         id: agentId,

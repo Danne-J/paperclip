@@ -13,7 +13,9 @@ import {
   activityLog,
   agentWakeupRequests,
   agents,
+  authUsers,
   companies,
+  companyMemberships,
   createDb,
   goals,
   heartbeatRuns,
@@ -82,6 +84,7 @@ describeEmbeddedPostgres("question response delivery", () => {
     await db.delete(issues);
     await db.delete(goals);
     await db.delete(agents);
+    await db.delete(companyMemberships);
     await db.delete(companies);
   });
 
@@ -112,6 +115,10 @@ describeEmbeddedPostgres("question response delivery", () => {
       issuePrefix: `Q${companyId.replace(/-/g, "").slice(0, 6).toUpperCase()}`,
       requireBoardApprovalForNewAgents: false,
     });
+    await db.insert(authUsers).values({ id: "board-user", name: "Owner", email: "board-user@example.test",
+      createdAt: new Date(), updatedAt: new Date() }).onConflictDoNothing();
+    await db.insert(companyMemberships).values({ companyId, principalType: "user", principalId: "board-user",
+      membershipRole: "owner", status: "active" });
     await db.insert(agents).values({
       id: agentId,
       companyId,

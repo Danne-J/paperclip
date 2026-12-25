@@ -1,10 +1,7 @@
-import { execFile as execFileCallback } from "node:child_process";
-import { promisify } from "node:util";
 import type { Db } from "@paperclipai/db";
 import { deliveryAttestationService } from "./delivery-attestations.js";
+import { serverGit } from "./server-git.js";
 import { canonicalizeRepositoryLocator, computeTargetFingerprint } from "./workspace-target-fingerprint.js";
-
-const execFile = promisify(execFileCallback);
 
 export type GitInspection = {
   cwd: string; repoUrl: string | null; ref: string | null; sourceRevision: string | null;
@@ -13,7 +10,7 @@ export type GitInspection = {
 };
 
 async function git(cwd: string, args: string[]) {
-  const result = await execFile("git", ["-C", cwd, ...args], { maxBuffer: 256 * 1024 });
+  const result = await serverGit(args, { cwd, maxBuffer: 256 * 1024, network: args[0] === "ls-remote" });
   return result.stdout.trim();
 }
 

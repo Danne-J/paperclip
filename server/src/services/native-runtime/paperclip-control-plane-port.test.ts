@@ -115,6 +115,10 @@ describe("PaperclipControlPlanePort conformance", () => {
     }
     const identity = CONTROL_PLANE_CONFORMANCE_OPEN.identity;
     await db.insert(companies).values({ id: identity.companyId, name: "Phase 6", issuePrefix: "P6C" });
+    await db.insert(authUsers).values({ id: "fixture-owner", name: "Owner", email: "fixture-owner@example.test",
+      createdAt: new Date(), updatedAt: new Date() }).onConflictDoNothing();
+    await db.insert(companyMemberships).values({ companyId: identity.companyId, principalType: "user",
+      principalId: "fixture-owner", membershipRole: "owner", status: "active" });
     await db.insert(agents).values({
       id: identity.agentId,
       companyId: identity.companyId,

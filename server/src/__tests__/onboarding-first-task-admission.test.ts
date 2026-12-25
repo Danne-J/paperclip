@@ -410,6 +410,8 @@ describe.skipIf(!support.supported)("onboarding first-task execution admission",
 
   it("an explicit Approve/Revise question remains input rather than proposal authority after the human answers", async () => {
     const f = await fixture();
+    // The question must name a human; the responsible user is who answers below.
+    await server.db.update(issues).set({ assigneeUserId: f.responsibleUserId! }).where(eq(issues.id, f.issueId));
     const issueIds = (await f.snapshot()).issues.map(issue => issue.id).sort();
     const { interaction } = await f.authority.execute({ tool: "request_human_input", callId: randomUUID(), arguments: {
       idempotencyKey: "first-task-proposal-1", interactionKind: "questions", title: "Approve child task",

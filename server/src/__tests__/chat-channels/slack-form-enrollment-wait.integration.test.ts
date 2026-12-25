@@ -89,6 +89,7 @@ describeEmbeddedPostgres("chat channels: slack form enrollment wait backoff", ()
       { id: conversation.issueId, companyId: fixture.companyId },
       {
         kind: "ask_user_questions",
+        addresseeUserId: "owner-user",
         continuationPolicy: "wake_assignee",
         title: "Form wait test",
         payload: {

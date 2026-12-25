@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { activityLog, agentWakeupRequests, agents, companies, createDb, heartbeatRuns, issueThreadInteractions, issues } from "@paperclipai/db";
+import { authUsers, activityLog, agentWakeupRequests, agents, companies, companyMemberships, createDb, heartbeatRuns, issueThreadInteractions, issues } from "@paperclipai/db";
 import { ONBOARDING_FIRST_TASK_ORIGIN_KIND, requestConfirmationTargetSchema } from "@paperclipai/shared";
 import { startRecoveryPostgres } from "../../__tests__/helpers/recovery-postgres.js";
 import { issueThreadInteractionService } from "../issue-thread-interactions.js";
@@ -279,6 +279,8 @@ describe("native accepted confirmation replay", () => {
   it("replays pre-deploy saved human_only question receipts on restart while rejecting new agent human_only questions", async () => {
     const companyId = randomUUID(), agentId = randomUUID(), issueId = randomUUID(), runId = randomUUID();
     await db.insert(companies).values({ id: companyId, name: "Question replay", issuePrefix: `Q${companyId.slice(0, 6).toUpperCase()}` });
+    await db.insert(authUsers).values({ id: "question-owner", name: "Owner", email: "question-owner@example.test", createdAt: new Date(), updatedAt: new Date() }).onConflictDoNothing();
+    await db.insert(companyMemberships).values({ companyId, principalType: "user", principalId: "question-owner", status: "active", membershipRole: "owner" });
     await db.insert(agents).values({ id: agentId, companyId, name: "Operator", adapterType: "paperclip_runner", status: "active" });
     await db.insert(issues).values({ id: issueId, companyId, title: "Clarify question replay", status: "in_progress",
       workMode: "standard", assigneeAgentId: agentId });

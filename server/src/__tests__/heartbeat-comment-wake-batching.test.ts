@@ -1713,6 +1713,7 @@ describeEmbeddedPostgres("heartbeat comment wake batching", () => {
           { id: issueId, companyId },
           {
             kind: "ask_user_questions",
+            addresseeUserId: userId,
             continuationPolicy: "wake_assignee",
             sourceRunId,
             sourceCommentId: sourceComment.id,

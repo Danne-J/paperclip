@@ -891,6 +891,7 @@ describeEmbeddedPostgres("chat channels: slack interactions and files", () => {
       { id: conversation.issueId, companyId: fixture.companyId },
       {
         kind: "ask_user_questions",
+        addresseeUserId: "owner-user",
         continuationPolicy: "none",
         title: "Race choice",
         payload: {
@@ -1688,6 +1689,7 @@ describeEmbeddedPostgres("chat channels: slack interactions and files", () => {
       },
       {
         kind: "ask_user_questions",
+        addresseeUserId: "owner-user",
         continuationPolicy: "wake_assignee",
         sourceRunId,
         title: "Choose the priority",
@@ -1764,6 +1766,8 @@ describeEmbeddedPostgres("chat channels: slack interactions and files", () => {
       status: "active",
       membershipRole: "operator",
     });
+    // The asker linked this identity; the ask must be addressed to that human.
+    await db.update(issueThreadInteractions).set({ addresseeUserId: linkedUserId }).where(eq(issueThreadInteractions.id, interaction.id));
     const principal = await db
       .select()
       .from(chatExternalPrincipals)
@@ -2492,6 +2496,7 @@ describeEmbeddedPostgres("chat channels: slack interactions and files", () => {
       { id: conversation.issueId, companyId: fixture.companyId },
       {
         kind: "ask_user_questions",
+        addresseeUserId: "owner-user",
         continuationPolicy: "wake_assignee",
         sourceRunId,
         title: "Choose a color",
@@ -2760,6 +2765,7 @@ describeEmbeddedPostgres("chat channels: slack interactions and files", () => {
       { id: conversation.issueId, companyId: fixture.companyId },
       {
         kind: "ask_user_questions",
+        addresseeUserId: "owner-user",
         payload: {
           version: 1,
           questions: [

@@ -490,7 +490,7 @@ describeEmbeddedPostgres("chat channels: telegram drafts and progress", () => {
             { id: f.conversation.issueId, companyId: f.companyId },
                 kind === "request_confirmation"
                   ? { kind, continuationPolicy: "wake_assignee", sourceRunId: f.runId, payload: { version: 1, prompt: "Proceed with the operation?" } }
-                  : { kind, continuationPolicy: "wake_assignee", sourceRunId: f.runId, payload: {
+                  : { kind, continuationPolicy: "wake_assignee", sourceRunId: f.runId, addresseeUserId: "owner-user", payload: {
                       version: 1,
                       questions: [
                         {

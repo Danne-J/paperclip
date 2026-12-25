@@ -179,6 +179,7 @@ describeEmbeddedPostgres("chat channels: slack protocol", () => {
         { id: conversation.issueId, companyId: fixture.companyId },
         {
           kind: "ask_user_questions",
+          addresseeUserId: linkedUserId,
           continuationPolicy: "wake_assignee",
           title: "Deployment details",
           payload: {

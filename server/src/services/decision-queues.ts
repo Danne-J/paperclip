@@ -1,6 +1,6 @@
 import { pullRequestSeedProductCondition } from "./decision-queue-seed-rules.js";
 import { notifyApprovalQueueWork } from "./approval-work-notifications.js";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
 import {
   agents,
@@ -388,8 +388,20 @@ export function decisionQueueService(db: Db) {
     const rows = await db.select().from(decisionQueueItems)
       .where(and(eq(decisionQueueItems.companyId, companyId), eq(decisionQueueItems.queueId, queueId)))
       .orderBy(desc(decisionQueueItems.createdAt), desc(decisionQueueItems.id));
+    // Membership is stored when first seeded, so a later dismissal is applied on read.
+    const interactionIds = rows.filter((row) => row.sourceKind === "issue_thread_interaction").map((row) => row.sourceId);
+    const dismissedIds = new Set(interactionIds.length === 0 ? [] : await db
+      .select({ id: issueThreadInteractions.id })
+      .from(issueThreadInteractions)
+      .where(and(
+        eq(issueThreadInteractions.companyId, companyId),
+        inUuidArray(issueThreadInteractions.id, interactionIds),
+        eq(issueThreadInteractions.status, "pending"),
+        isNotNull(issueThreadInteractions.dismissedAt),
+      )).then((found) => found.map((row) => row.id)));
     const visible: DecisionQueueItem[] = [];
     for (const row of rows) {
+      if (dismissedIds.has(row.sourceId)) continue;
       if (await canReadDecisionSource(db, authActor, companyId, row.sourceKind as AttentionSourceKind, row.sourceId)) {
         visible.push(toQueueItem(row));
       }

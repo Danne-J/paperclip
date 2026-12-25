@@ -8966,8 +8966,8 @@ registry.registerPath({
   path: "/api/heartbeat-runs/{runId}/delivery-attestations",
   tags: ["runs"],
   summary: "List delivery attestations for a heartbeat run",
-  request: { params: z.object({ runId: z.string() }) },
-  responses: { 200: r.ok(), 401: r.unauthorized, 404: r.notFound },
+  request: { params: z.object({ runId: heartbeatRunIdParamSchema }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 404: r.notFound },
 });
 
 registry.registerPath({

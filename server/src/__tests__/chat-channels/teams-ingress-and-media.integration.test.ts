@@ -3507,6 +3507,7 @@ describeEmbeddedPostgres("chat channels: teams ingress and media", () => {
         { id: conversation.issueId, companyId: fixture.companyId },
         {
           kind: "ask_user_questions",
+          addresseeUserId: linkedUserId,
           continuationPolicy: "wake_assignee",
           title: "Deployment details",
           payload: {

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
 import {
   agentRuntimeState,
@@ -220,6 +220,8 @@ export async function loadInteractionLane(
       .where(and(
         eq(issueThreadInteractions.companyId, companyId),
         sql`${issueThreadInteractions.status} = 'pending'`,
+        // A dismissed ask keeps status 'pending' but must never surface as a queue item.
+        or(ne(issueThreadInteractions.kind, "ask_user_questions"), isNull(issueThreadInteractions.dismissedAt)),
         questionIssueIds ? inUuidArray(issueThreadInteractions.issueId, [...questionIssueIds]) : undefined,
         questionIssueIds ? eq(issueThreadInteractions.kind, "ask_user_questions") : undefined,
         questionIssueIds ? activeIssueInteractionCondition() : undefined,

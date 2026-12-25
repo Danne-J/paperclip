@@ -10,6 +10,7 @@ import {
   agents,
   agentWakeupRequests,
   companies,
+  companyMemberships,
   companySkills,
   createDb,
   heartbeatRunEvents,
@@ -102,6 +103,7 @@ describeEmbeddedPostgres("issue create onboarding first-task routes", () => {
     await db.delete(issues);
     await db.delete(agents);
     await db.delete(companySkills);
+    await db.delete(companyMemberships);
     await db.delete(companies);
     await db.delete(instanceSettings);
   });
@@ -126,6 +128,14 @@ describeEmbeddedPostgres("issue create onboarding first-task routes", () => {
       name: "Paperclip",
       issuePrefix: `D${companyId.replace(/-/g, "").slice(0, 5).toUpperCase()}`,
       requireBoardApprovalForNewAgents: false,
+    });
+    // The opening question card needs a human to address.
+    await db.insert(companyMemberships).values({
+      companyId,
+      principalType: "user",
+      principalId: "local-board",
+      status: "active",
+      membershipRole: "owner",
     });
     return companyId;
   }

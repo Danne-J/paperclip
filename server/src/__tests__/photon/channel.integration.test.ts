@@ -1,3 +1,5 @@
+import { attentionService } from "../../services/attention.js";
+import { decisionQueueService } from "../../services/decision-queues.js";
 import { createChatSdkStatePersistence } from "../../services/chat-channels/sdk-state.js";
 import type { PhotonCheckpointAuthority } from "../../services/chat-channels/imessage-photon/external-owner.js";
 import { credentialFingerprint } from "../../services/chat-channels/credential-fingerprint.js";
@@ -133,6 +135,7 @@ describe("iMessage Photon channel control plane", () => {
     );
   }, 30_000);
   afterEach(async () => {
+    vi.unstubAllEnvs();
     try {
       const results = [
         ...(await Promise.allSettled(connectionEventWorkers.splice(0).map(worker => worker.stop()))),
@@ -2352,6 +2355,99 @@ describe("iMessage Photon channel control plane", () => {
       (row) => row.type === "group_chat" && row.availability === "unavailable",
     )).toHaveLength(2);
   }, 30_000);
+  it("addresses a group task ask to the source message sender, else the latest sender", async () => {
+    const t = await setup();
+    await t.start();
+    await t.qualify();
+    const group = photonChat("iMessage;+;native-group", true);
+    (group.participants as Array<(typeof group.participants)[number]>).push({ address: "+15555550102", service: "iMessage" });
+    t.chats.set(group.guid, group);
+    await t.deliver(photonEvent(3, group));
+    const resource = (await t.service.listResources(t.endpoint.id)).find((row) => row.type === "group_chat")!;
+    await t.service.replaceResources(t.endpoint.id, [{ id: resource.id, enabled: true }], t.userId);
+    await t.deliver(photonEvent(4, group));
+    const conversation = (await t.service.listConversations(t.endpoint.id)).find((row) => !row.isDirectMessage)!;
+    const second = randomUUID();
+    await db.insert(authUsers).values({ id: second, name: "Responder", email: `${second}@example.com`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() });
+    await db.insert(companyMemberships).values({ companyId: t.companyId, principalType: "user", principalId: second, status: "active", membershipRole: "operator" });
+    const later = photonEvent(5, group);
+    Object.assign(later.message, { sender: { address: "+15555550102", service: "iMessage" } });
+    await t.deliver(later);
+    await t.link("+15555550102", second);
+    const linked = photonEvent(6, group);
+    Object.assign(linked.message, { sender: { address: "+15555550102", service: "iMessage" } });
+    await t.deliver(linked);
+    const [sourceLink] = await db.select().from(chatMessageLinks).where(and(
+      eq(chatMessageLinks.endpointId, t.endpoint.id),
+      eq(chatMessageLinks.providerMessageId, "message-4"),
+    ));
+    const ask = (sourceCommentId?: string) => issueThreadInteractionService(db).create(
+      { id: conversation.issueId, companyId: t.companyId },
+      {
+        kind: "ask_user_questions",
+        sourceCommentId,
+        payload: { version: 1, questions: [{ id: "priority", prompt: "Priority?", selectionMode: "single", options: [{ id: "one", label: "One" }] }] },
+      },
+      { agentId: t.agentId },
+    );
+    expect((await ask(sourceLink.commentId!)).addresseeUserId).toBe(t.userId);
+    expect((await ask()).addresseeUserId).toBe(second);
+  });
+
+  it.each(["suspended", "missing", "other company", "unattended local-board"] as const)("never defaults a group task ask to a %s chat user", async (state) => {
+    const t = await setup();
+    await t.start();
+    await t.qualify();
+    const group = photonChat("iMessage;+;native-group", true);
+    t.chats.set(group.guid, group);
+    await t.deliver(photonEvent(3, group));
+    const resource = (await t.service.listResources(t.endpoint.id)).find((row) => row.type === "group_chat")!;
+    await t.service.replaceResources(t.endpoint.id, [{ id: resource.id, enabled: true }], t.userId);
+    await t.deliver(photonEvent(4, group));
+    const conversation = (await t.service.listConversations(t.endpoint.id)).find((row) => !row.isDirectMessage)!;
+    const owner = randomUUID();
+    await db.insert(authUsers).values({ id: owner, name: "Owner", email: `${owner}@example.com`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() });
+    await db.insert(companyMemberships).values({ companyId: t.companyId, principalType: "user", principalId: owner, status: "active", membershipRole: "owner" });
+    const ask = (addresseeUserId?: string) => issueThreadInteractionService(db).create(
+      { id: conversation.issueId, companyId: t.companyId },
+      {
+        kind: "ask_user_questions",
+        addresseeUserId,
+        payload: { version: 1, questions: [{ id: "priority", prompt: "Priority?", selectionMode: "single", options: [{ id: "one", label: "One" }] }] },
+      },
+      { agentId: t.agentId },
+    );
+    expect((await ask()).addresseeUserId).toBe(t.userId);
+    expect((await ask(owner)).addresseeUserId).toBe(owner);
+
+    const membership = and(eq(companyMemberships.companyId, t.companyId), eq(companyMemberships.principalId, t.userId));
+    if (state === "suspended") {
+      await db.update(companyMemberships).set({ status: "suspended" }).where(membership);
+    } else if (state === "unattended local-board") {
+      // A chat identity linked before the instance moved to authenticated mode.
+      vi.stubEnv("PAPERCLIP_DEPLOYMENT_MODE", "authenticated");
+      await db.insert(companyMemberships).values({ companyId: t.companyId, principalType: "user", principalId: "local-board", status: "active", membershipRole: "owner" })
+        .onConflictDoNothing();
+      await db.update(chatIdentityLinks).set({ paperclipUserId: "local-board" })
+        .where(and(eq(chatIdentityLinks.companyId, t.companyId), eq(chatIdentityLinks.paperclipUserId, t.userId)));
+    } else if (state === "missing") {
+      await db.delete(companyMemberships).where(membership);
+    } else {
+      const otherCompanyId = randomUUID();
+      await db.insert(companies).values({ id: otherCompanyId, name: "Other", issuePrefix: `O${otherCompanyId.slice(0, 6).toUpperCase()}` });
+      await db.update(companyMemberships).set({ companyId: otherCompanyId }).where(membership);
+    }
+
+    const created = await ask();
+    expect(created.addresseeUserId).toBe(owner);
+    const mine = await attentionService(db).list(t.companyId, { userId: owner, view: "mine" });
+    expect(mine.items.map((item) => item.subject.id)).toContain(created.id);
+    const queued = await decisionQueueService(db).listItems(t.companyId, "questions", {
+      type: "board", source: "local_implicit", userId: owner, companyIds: [t.companyId], isInstanceAdmin: false,
+    });
+    expect(queued.map((item) => item.sourceId)).toContain(created.id);
+  });
+
   it.each(["active", "verifying"] as const)("reconstructs native continuation authority for a linked group responder (%s)", async (endpointStatus) => {
     const t = await setup();
     await t.start();
@@ -2428,6 +2524,7 @@ describe("iMessage Photon channel control plane", () => {
       { id: conversation.issueId, companyId: t.companyId },
       {
         kind: "ask_user_questions",
+        addresseeUserId: second,
         continuationPolicy: "wake_assignee",
         sourceRunId,
         sourceCommentId,

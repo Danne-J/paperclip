@@ -1632,6 +1632,8 @@ else if(m.id!==undefined) send({id:m.id,result:{}});
         disableWakeOnDemand: true,
         contextSnapshot: { paperclipWake: { comments: [] } },
       });
+      await localTrustedServer.db.insert(companyMemberships).values({ companyId: fixture.companyId, principalType: "user",
+        principalId: "local-board", status: "active", membershipRole: "owner" });
       const sourceToken = createLocalAgentJwt(
         fixture.agentId,
         fixture.companyId,
