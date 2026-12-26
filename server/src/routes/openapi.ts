@@ -33,6 +33,7 @@ import { registerRecordOpenApiRoutes } from "./openapi-records.js";
 import { Router } from "express";
 import type { DeploymentMode } from "@paperclipai/shared";
 import { unauthorized } from "../errors.js";
+import { findingInputSchema } from "../services/board-flow.js";
 import { subscriptionPriceSchema, mergeSubscriptionsSchema, CLOUD_TRIAL_INFERENCE_STATUSES, cloudTrialTelemetryEventSchema, migrateCloudTrialAgentsSchema, onboardingTelemetryEventSchema } from "@paperclipai/shared";
 import { z } from "zod";
 import { getHiddenSettings } from "../services/settings-visibility.js";
@@ -6977,6 +6978,35 @@ registry.registerPath({
     }),
   },
   responses: { 200: r.ok(), 401: r.unauthorized },
+});
+
+// ─── Findings ────────────────────────────────────────────────────────────────
+
+registry.registerPath({
+  method: "post",
+  path: "/api/companies/{companyId}/findings",
+  tags: ["findings"],
+  summary: "Record a finding; a repeat is merged into its row",
+  request: { params: z.object({ companyId: z.string() }), body: jsonBody(findingInputSchema) },
+  responses: {
+    200: r.ok(),
+    201: r.ok(),
+    401: r.unauthorized,
+    403: r.forbidden,
+    422: r.unprocessable,
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/findings",
+  tags: ["findings"],
+  summary: "List findings",
+  request: {
+    params: z.object({ companyId: z.string() }),
+    query: z.object({ state: z.string().optional(), resourceKey: z.string().optional() }),
+  },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden },
 });
 
 // ─── Sidebar ─────────────────────────────────────────────────────────────────

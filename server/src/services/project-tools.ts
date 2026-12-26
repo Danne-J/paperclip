@@ -56,6 +56,7 @@ export async function callProjectTool(input: {
       } : {}),
       assigneeAgentId: assigneeActorId ?? (assigneeUserId ? null : input.agentId),
       assigneeUserId,
+      ...(args.kvLabels != null ? { kvLabels: args.kvLabels } : {}),
       // An explicit parent goes through the route's depth placement and
       // authorization; a conversation itself is never a parent.
       parentId: typeof parentTaskId === "string" && parentTaskId

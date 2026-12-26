@@ -14611,6 +14611,7 @@ export function issueRoutes(
         actorResponsibleUserId: authenticatedActorResponsibleUserId(req),
         trustExplicitResponsibleUserId: actor.actorType === "user",
         watchdogActorRunId: actor.runId,
+        boardFlowGate: actor.actorType === "agent",
         assertCanReuseIssue: (existing: typeof issueRows.$inferSelect) => assertCanReuseCreatedIssue(req, existing),
         onDeduplicated: (reason: "idempotency_key" | "recent_open_title") => {
           deduplicationReason = reason;
@@ -15076,6 +15077,7 @@ export function issueRoutes(
         trustExplicitResponsibleUserId: actor.actorType === "user",
         actorAgentId: actor.agentId,
         actorUserId: actor.actorType === "user" ? actor.actorId : null,
+        boardFlowGate: actor.actorType === "agent",
         watchdogActorRunId: actor.runId,
         assertCanReuseIssue: (existing) => assertCanReuseCreatedIssue(req, existing),
       });

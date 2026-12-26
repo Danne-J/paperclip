@@ -236,6 +236,7 @@ import {
   normalizeLabelNameToKvKey,
 } from "@paperclipai/shared";
 import { conflict, forbidden, notFound, unprocessable } from "../errors.js";
+import { admitBoardFlowCard, boardFlowEnabled, recordIssueFlow } from "./board-flow.js";
 import { isForeignKeyViolation } from "../db-errors.js";
 import { logger } from "../middleware/logger.js";
 import { parseObject } from "../adapters/utils.js";
@@ -2062,6 +2063,8 @@ type IssueCreateInput = Omit<typeof issues.$inferInsert, "companyId" | "title" |
    * under the privacy-tree lock differs, the create is rejected, not written.
    */
   expectedParentId?: string | null;
+  /** Set by agent-facing entry points; system-generated cards leave it unset. */
+  boardFlowGate?: boolean;
   workspaceSelection?: TaskWorkspaceSelection;
   workspaceSelectionSource?: "explicit" | "channel" | "task_default";
   workspaceSelectionActor?: AuthorizationActor;
@@ -11606,7 +11609,8 @@ export function issueService(db: Db) {
         isExplicitBoardHandoff,
         generateConversationTitle,
         labelIds: inputLabelIds,
-        blockedByIssueIds,
+        blockedByIssueIds: requestedBlockedByIssueIds,
+        boardFlowGate,
         inheritExecutionWorkspaceFromIssueId,
         skipExecutionWorkspaceInheritance,
         watchdog,
@@ -11622,6 +11626,7 @@ export function issueService(db: Db) {
         expectedParentId,
         ...issueData
       } = data;
+      let blockedByIssueIds = requestedBlockedByIssueIds;
       // The parent the caller asked for. It still drives provenance, privacy and
       // workspace inheritance when the depth policy places the task elsewhere.
       const requestedParentId = issueData.parentId ?? null;
@@ -12330,7 +12335,17 @@ export function issueService(db: Db) {
         await notifyStatusCardIssueChange(tx, companyId);
         await notifyIssueAttentionRetentionWork(tx, { companyId, issueId: values.id, parentId: values.parentId, originKind: values.originKind, originId: values.originId });
         if (values.originKind === "routine_execution") await notifyRoutineExecutionStatus(tx, values.id, companyId);
+        const boardFlow = boardFlowGate && boardFlowEnabled()
+          ? await admitBoardFlowCard(tx, {
+              companyId,
+              status: values.status,
+              kvLabels: values.kvLabels,
+              blockedByIssueIds,
+            })
+          : null;
+        if (boardFlow) blockedByIssueIds = boardFlow.blockedByIssueIds;
         const [issue] = await tx.insert(issues).values(values).returning();
+        if (boardFlow) await recordIssueFlow(tx, issue.id, boardFlow);
         emitTaskCreatedAfterCommit(issue);
         await attachOwnedDraftImages(tx, issue, issue.description, { userId: issueData.createdByUserId, agentId: issueData.createdByAgentId });
         if (issue.visibility === "private" && !inheritedPrivateSubtree && issueData.createdByAgentId) {

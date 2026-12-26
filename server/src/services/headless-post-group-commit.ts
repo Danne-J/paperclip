@@ -17,7 +17,8 @@ import {
   type IssueStatus,
   type SchemaBlock,
 } from "@paperclipai/shared";
-import { conflict, notFound } from "../errors.js";
+import { conflict, notFound, unprocessable } from "../errors.js";
+import { admitBoardFlowCard, boardFlowEnabled, recordIssueFlow, type BoardFlowAdmission } from "./board-flow.js";
 import { logger } from "../middleware/logger.js";
 import {
   createActivityDetailsRedactor,
@@ -285,6 +286,9 @@ async function runCoalescedChannelPostsBatch(
         assigneeAgentId: string | null;
       }> = [];
 
+      const admissions = new Map<(typeof prevalidated)[number]["entry"], BoardFlowAdmission>();
+      const admittedPairs = new Set<string>();
+
       for (const p of prevalidated) {
         if (rejectedEntrySet.has(p.entry)) continue;
         try {
@@ -301,6 +305,23 @@ async function runCoalescedChannelPostsBatch(
               : (channel.defaultProjectId ?? null);
           if (!p.existingChannel && p.explicitProjectId === undefined && projectId) {
             await assertProjectReadAccess(tx, companyId, projectId, p.entry.item.actor);
+          }
+          const { item } = p.entry;
+          if (item.actor.agentId && item.requestedStatus !== "backlog" && boardFlowEnabled()) {
+            const admission = await admitBoardFlowCard(tx, {
+              companyId,
+              status: item.requestedStatus,
+              kvLabels: item.mergedKvLabels,
+            });
+            // The group inserts in one statement, so the database check cannot see siblings yet.
+            const pair = JSON.stringify([admission.flow.resourceKey, String(item.mergedKvLabels.action).trim().toLowerCase()]);
+            if (admittedPairs.has(pair)) {
+              throw unprocessable("Another post in this batch has the same resource and action", {
+                code: "board_flow_duplicate",
+              });
+            }
+            admittedPairs.add(pair);
+            admissions.set(p.entry, admission);
           }
           activeItems.push({
             entry: p.entry,
@@ -422,6 +443,11 @@ async function runCoalescedChannelPostsBatch(
           };
         }),
       );
+
+      for (const pi of preparedIssues) {
+        const admission = admissions.get(pi.entry);
+        if (admission) await recordIssueFlow(tx, pi.newIssueId, admission);
+      }
 
       await touchChannelsLastActivity(
         tx,
