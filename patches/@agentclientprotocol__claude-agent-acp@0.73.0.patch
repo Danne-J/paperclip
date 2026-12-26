@@ -206,7 +206,7 @@ index 0214a50..a68121d 100644
      async requestPermissionFromClient(params, toolName, signal, parentToolUseId, ownerSessionId = params.sessionId) {
          if (signal.aborted)
              throw new Error("Tool use aborted");
-@@ -5311,14 +5442,24 @@ export class ClaudeAcpAgent {
+@@ -5311,14 +5442,26 @@ export class ClaudeAcpAgent {
              settingSources: ["user", "project", "local"],
              ...(thinking !== undefined && { thinking }),
              ...userProvidedOptions,
@@ -223,6 +223,8 @@ index 0214a50..a68121d 100644
              includePartialMessages: true,
 +            // Paperclip patch: emit hook_started/hook_response for every hook event.
 +            includeHookEvents: true,
++            // Paperclip patch: keep MCP headers/env off the command line (CWE-214).
++            mcpServersDelivery: "initialize",
              forwardSubagentText,
              mcpServers: {
 -                ...(userProvidedOptions?.mcpServers || {}),
@@ -232,7 +234,7 @@ index 0214a50..a68121d 100644
                  ...mcpServers,
                  ...(fileChangeAuditSupport
                      ? { [FILE_CHANGE_AUDIT_SERVER_NAME]: fileChangeAuditSupport.mcpServer }
-@@ -5329,6 +5473,16 @@ export class ClaudeAcpAgent {
+@@ -5329,6 +5475,16 @@ export class ClaudeAcpAgent {
              allowDangerouslySkipPermissions: ALLOW_BYPASS,
              permissionMode: initialPermissionMode,
              canUseTool: this.canUseTool(sessionId),

@@ -116,7 +116,7 @@ while :; do
   response="$(
     curl -sS -m 30 -X PATCH \
       "$PAPERCLIP_API_URL/api/issues/$issue_id" \
-      -H "Authorization: Bearer $PAPERCLIP_API_KEY" \
+      -H @<(printf 'Authorization: Bearer %s' "$PAPERCLIP_API_KEY") \
       -H "X-Paperclip-Run-Id: $PAPERCLIP_RUN_ID" \
       -H 'Content-Type: application/json' \
       --data-binary "$payload" \

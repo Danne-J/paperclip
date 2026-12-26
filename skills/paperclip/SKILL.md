@@ -648,14 +648,14 @@ When authenticated with the current run's agent JWT, list the secrets available 
 ```bash
 PAPERCLIP_API_BASE="${PAPERCLIP_API_URL%/}"
 PAPERCLIP_API_BASE="${PAPERCLIP_API_BASE%/api}"
-curl -s -H "Authorization: Bearer $PAPERCLIP_API_KEY" \
+curl -s -H @<(printf 'Authorization: Bearer %s' "$PAPERCLIP_API_KEY") \
   "$PAPERCLIP_API_BASE/api/agents/me/secrets"
 ```
 
 The list is metadata-only. Fetch a specific value only when needed; the request has no body:
 
 ```bash
-curl -s -X POST -H "Authorization: Bearer $PAPERCLIP_API_KEY" \
+curl -s -X POST -H @<(printf 'Authorization: Bearer %s' "$PAPERCLIP_API_KEY") \
   "$PAPERCLIP_API_BASE/api/agents/me/secrets/github_token/value"
 ```
 

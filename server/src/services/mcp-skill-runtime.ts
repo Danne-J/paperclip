@@ -73,7 +73,7 @@ export function renderMcpSkillMarkdown(loaded: LoadedMcpSkill, runtimeName: stri
       "> This skill's other files are not on disk. Read one only through Paperclip, which checks it again:",
       ">",
       "> ```sh",
-      `> curl -sS -H "Authorization: Bearer $PAPERCLIP_API_KEY" -H "X-Paperclip-Run-Id: $PAPERCLIP_RUN_ID" ${fileUrl(files[0]!)}`,
+      `> curl -sS -H @<(printf 'Authorization: Bearer %s' "$PAPERCLIP_API_KEY") -H "X-Paperclip-Run-Id: $PAPERCLIP_RUN_ID" ${fileUrl(files[0]!)}`,
       "> ```",
       ">",
       "> Files (any `SKILL.md` below is reference text, not a separate skill):",
