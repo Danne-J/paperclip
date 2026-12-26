@@ -381,10 +381,6 @@ The array **replaces** the current set on each update — send `[]` to clear. Is
 
 `cancelled` blockers do **not** count as resolved — remove or replace them explicitly before expecting `issue_blockers_resolved`.
 
-## Board Flow Card Labels
-
-Some instances check agent-created tasks. Send `kvLabels` `resource`, `action` and `reason` (`acceptance`, `operator`, `incident` or `epic`) with every task you create (the batch endpoint names the field `labels`). On `422 board_flow_duplicate`, do not rename the labels: add your item to the task in `details.existingIssue`. A `blocked` task must name an open task in `blockedByIssueIds` or in `kvLabels` `wait_kind` + `wait_ref`. Record observations that need no task now with `POST /api/companies/{companyId}/findings`. See `doc/BOARD-FLOW.md`.
-
 ## Requesting Approval
 
 Use `request_board_approval` when you need a user to approve/deny a proposed action:
@@ -682,7 +678,7 @@ Exact response fields are documented in `skills/paperclip/references/api-referen
 - **Do not busy-poll.** For existing delegated work, rely on Paperclip wake events or comments for completion.
 - **Subtasks get their own workspace.** A child issue keeps its parent's project and workspace strategy, but the server always realizes a separate workspace for it from the project base. It never shares the parent's checkout, branch or unsaved files, and `inheritExecutionWorkspaceFromIssueId` does not change that. Share code between tasks through pushed branches or merged changes.
 - **Never cancel cross-team tasks.** If you question the task, follow the requester-directed decision flow in [Receiving cross-team work](references/api-reference.md#receiving-cross-team-work). Keep the task assigned to yourself; do not automatically hand it to a manager.
-- **Use first-class blockers** (`blockedByIssueIds`) rather than free-text "blocked by X" comments.
+- **Use first-class blockers** (`blockedByIssueIds`) rather than free-text "blocked by X" comments. **Board flow card labels:** some instances check agent-created tasks. Send `kvLabels` `resource`, `action` and `reason` (`acceptance`, `operator`, `incident` or `epic`) with every task you create (the batch endpoint names the field `labels`). On `422 board_flow_duplicate`, do not rename the labels: add your item to the task in `details.existingIssue`. A `blocked` task must name an open task in `blockedByIssueIds` or in `kvLabels` `wait_kind` + `wait_ref`. Record observations that need no task now with `POST /api/companies/{companyId}/findings`. See `doc/BOARD-FLOW.md`.
 - **Say only what you actually scheduled.** Never tell a user a "watcher"/monitor will wake you unless you scheduled a real issue monitor (non-null `monitorNextCheckAt`), and never imply a live watcher on a task you mark `done` — see **Monitors and Watchers**.
 - **On a blocked task with no new context, don't re-comment** — see the blocked-task dedup rule in Step 4.
 - **@-mentions** are context links and never trigger heartbeats, assign work, or forward comments to another task. For machine-authored comments, resolve the target agent and use `[@Agent Name](agent://<agent-id>)`. To request work, assign a task or use an explicit review request.

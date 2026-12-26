@@ -4,7 +4,7 @@ import express from "express";
 import request from "supertest";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { agents, companies, createDb, findings, heartbeatRuns, issueFlow, issues, inspectMigrations, applyPendingMigrations } from "@paperclipai/db";
+import { activityLog, agents, companies, createDb, findings, heartbeatRuns, issueFlow, issues, inspectMigrations, applyPendingMigrations } from "@paperclipai/db";
 import { getEmbeddedPostgresTestSupport, startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
 import { errorHandler } from "../middleware/index.js";
 import { findingRoutes } from "../routes/findings.js";
@@ -20,6 +20,9 @@ describeDb("board flow", () => {
   let temp: Awaited<ReturnType<typeof startEmbeddedPostgresTestDatabase>>;
   let companyId: string;
   let app: express.Express;
+  let agentId: string;
+  let runId: string;
+  let keyScope: Record<string, unknown> | undefined;
 
   beforeAll(async () => {
     temp = await startEmbeddedPostgresTestDatabase("paperclip-board-flow-");
@@ -41,12 +44,16 @@ describeDb("board flow", () => {
       companyId, name: "Builder", role: "engineer", status: "idle", adapterType: "process", adapterConfig: {},
       permissions: {},
     }).returning();
-    const runId = randomUUID();
+    agentId = agent!.id;
+    runId = randomUUID();
+    keyScope = undefined;
     await db.insert(heartbeatRuns).values({ id: runId, companyId, agentId: agent!.id, status: "running" });
     app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      req.actor = { type: "agent", agentId: agent!.id, companyId, runId, source: "agent_jwt" };
+      req.actor = keyScope
+        ? { type: "agent", agentId, companyId, runId, source: "agent_key", keyId: randomUUID(), keyScope: keyScope as any }
+        : { type: "agent", agentId, companyId, runId, source: "agent_jwt" };
       next();
     });
     app.use("/api", issueRoutes(db, {} as any));
@@ -179,6 +186,31 @@ describeDb("board flow", () => {
     expect(repeat.body).toMatchObject({ id: first.body.id, severity: "S1", state: "open" });
     const list = await request(app).get(`/api/companies/${companyId}/findings`);
     expect(list.body).toHaveLength(1);
+  });
+
+  it("logs who created and who merged a finding", async () => {
+    const first = await write(finding);
+    await write({ ...finding, severity: "S1" });
+    const rows = await db.select().from(activityLog).where(eq(activityLog.entityId, first.body.id));
+    expect(rows.map((r) => r.action).sort()).toEqual(["finding.created", "finding.merged"]);
+    expect(rows[0]).toMatchObject({ actorType: "agent", agentId, runId });
+  });
+
+  it.each([
+    ["a low-trust agent", async () => {
+      await db.update(agents).set({ permissions: { trustPreset: "low_trust_review" } }).where(eq(agents.id, agentId));
+    }],
+    ["a task_bridge key", async () => {
+      keyScope = { kind: "task_bridge", parentIssueId: randomUUID() };
+    }],
+  ])("refuses %s on both findings routes", async (_name, restrict) => {
+    const first = await write(finding);
+    expect(first.status).toBe(201);
+    await restrict();
+    expect((await write({ ...finding, severity: "S1" })).status).toBe(403);
+    expect((await request(app).get(`/api/companies/${companyId}/findings`)).status).toBe(403);
+    const [row] = await db.select().from(findings).where(eq(findings.id, first.body.id));
+    expect(row!.severity).toBe("S3");
   });
 
   it("migrates down and up again", async () => {

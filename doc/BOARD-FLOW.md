@@ -2,7 +2,7 @@
 
 ## Turning it on
 
-The card rules are behind `PAPERCLIP_BOARD_FLOW_WRAPPER_ENABLED=true` (default off). The findings API is always available.
+The card rules are behind `PAPERCLIP_BOARD_FLOW_WRAPPER_ENABLED=true` (default off). The findings API does not depend on the flag.
 Before you turn it on, tell every agent about the labels below. A create without them fails.
 
 ## Card rules
@@ -33,7 +33,8 @@ Each accepted card gets an `issue_flow` row. A database trigger sets `closed_at`
 - Scheduled channel posts.
 - Tasks from an accepted `suggest_tasks` card, native status-decision delegation, and external-agent (Muse, Dot) task creation. These requests carry no labels.
 - Tasks created by a `create_issue` decision effect.
-- System-generated cards (routines, recovery, watchdogs, reviews, status and summary cards, plugins) and cards that people create.
+- Cards that a plugin creates, including ones that name an agent as the actor.
+- System-generated cards (routines, recovery, watchdogs, reviews, status and summary cards) and cards that people create.
 
 ## Findings
 
@@ -48,6 +49,8 @@ Each accepted card gets an `issue_flow` row. A database trigger sets `closed_at`
 - `severity` is `S1` to `S4`. `trigger.kind` is `path_touched`, `release_gate`, `date` or `recurrence`.
 - The fingerprint is a hash of class, repo or host, path and symbol. A repeat returns the same row with status 200. It keeps the more severe rating and reopens a `fixed` row. There is no cap.
 - `GET /companies/{companyId}/findings?state=&resourceKey=` lists rows.
+- Both routes need company-wide read access. Low-trust agents and `task_bridge` keys get 403.
+- Each write is in the activity log as `finding.created` or `finding.merged`.
 - There is no API to change the state or delete a finding.
 
 ## Rollback
