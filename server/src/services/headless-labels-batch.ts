@@ -27,6 +27,7 @@ import {
   type IssueScope,
 } from "@paperclipai/shared";
 import { badRequest, conflict, unprocessable } from "../errors.js";
+import { admitBoardFlowCard, boardFlowEnabled, recordIssueFlow } from "./board-flow.js";
 import {
   createActivityDetailsRedactor,
   logActivity,
@@ -492,6 +493,10 @@ export async function createBatchIssuesPlan(
         task.tagLabels.map((name) => ({ name })),
       );
 
+      const boardFlow = actor.agentId && boardFlowEnabled()
+        ? await admitBoardFlowCard(tx, { companyId, status: "todo", kvLabels: unifiedBatchTaskKv })
+        : null;
+
       const [inserted] = await tx
         .insert(issues)
         .values({
@@ -521,6 +526,8 @@ export async function createBatchIssuesPlan(
           updatedAt: now,
         })
         .returning();
+
+      if (boardFlow) await recordIssueFlow(tx, inserted!.id, boardFlow);
 
       createdRows.push(inserted!);
       keyByIssueId.set(inserted!.id, task.key);

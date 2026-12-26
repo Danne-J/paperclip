@@ -381,6 +381,10 @@ The array **replaces** the current set on each update — send `[]` to clear. Is
 
 `cancelled` blockers do **not** count as resolved — remove or replace them explicitly before expecting `issue_blockers_resolved`.
 
+## Board Flow Card Labels
+
+Some instances check agent-created tasks. Send `kvLabels` `resource`, `action` and `reason` (`acceptance`, `operator`, `incident` or `epic`) with every task you create (the batch endpoint names the field `labels`). On `422 board_flow_duplicate`, do not rename the labels: add your item to the task in `details.existingIssue`. A `blocked` task must name an open task in `blockedByIssueIds` or in `kvLabels` `wait_kind` + `wait_ref`. Record observations that need no task now with `POST /api/companies/{companyId}/findings`. See `doc/BOARD-FLOW.md`.
+
 ## Requesting Approval
 
 Use `request_board_approval` when you need a user to approve/deny a proposed action:

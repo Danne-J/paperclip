@@ -3162,6 +3162,7 @@ export class PaperclipRunnerToolAuthority {
         actorAgentId: this.binding.agentId,
         actorRunId: this.binding.runId,
         idempotencyKey: durableIdempotencyKey,
+        boardFlowGate: true,
         onDeduplicated: () => { deduplicated = true; },
       };
       const child = parentIssueId
