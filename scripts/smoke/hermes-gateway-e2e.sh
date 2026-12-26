@@ -122,14 +122,24 @@ case "${1:-}" in
     ;;
 esac
 
+# Headers reach curl through a file descriptor so secrets stay out of process arguments.
+auth_header_lines() {
+  if [[ -n "${PAPERCLIP_AUTH_HEADER:-}" ]]; then
+    printf 'Authorization: %s\n' "$PAPERCLIP_AUTH_HEADER"
+  elif [[ -n "${PAPERCLIP_API_KEY:-}" ]]; then
+    printf 'Authorization: Bearer %s\n' "$PAPERCLIP_API_KEY"
+  fi
+  if [[ -n "${PAPERCLIP_COOKIE:-}" ]]; then
+    printf 'Cookie: %s\n' "$PAPERCLIP_COOKIE"
+  fi
+}
+
+gateway_auth_header() {
+  printf 'Authorization: Bearer %s\n' "$HERMES_GATEWAY_API_KEY"
+}
+
 AUTH_HEADERS=()
-if [[ -n "${PAPERCLIP_AUTH_HEADER:-}" ]]; then
-  AUTH_HEADERS+=(-H "Authorization: ${PAPERCLIP_AUTH_HEADER}")
-elif [[ -n "${PAPERCLIP_API_KEY:-}" ]]; then
-  AUTH_HEADERS+=(-H "Authorization: Bearer ${PAPERCLIP_API_KEY}")
-fi
 if [[ -n "${PAPERCLIP_COOKIE:-}" ]]; then
-  AUTH_HEADERS+=(-H "Cookie: ${PAPERCLIP_COOKIE}")
   PAPERCLIP_BROWSER_ORIGIN="${PAPERCLIP_BROWSER_ORIGIN:-${PAPERCLIP_API_URL%/}}"
   AUTH_HEADERS+=(-H "Origin: ${PAPERCLIP_BROWSER_ORIGIN}" -H "Referer: ${PAPERCLIP_BROWSER_ORIGIN}/")
 fi
@@ -246,9 +256,9 @@ api_request() {
   fi
 
   if [[ -n "$data" ]]; then
-    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" "${AUTH_HEADERS[@]}" -H "Content-Type: application/json" "$url" --data "$data")"
+    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" -H @<(auth_header_lines) "${AUTH_HEADERS[@]}" -H "Content-Type: application/json" "$url" --data "$data")"
   else
-    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" "${AUTH_HEADERS[@]}" "$url")"
+    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" -H @<(auth_header_lines) "${AUTH_HEADERS[@]}" "$url")"
   fi
   RESPONSE_BODY="$(cat "$tmp")"
   rm -f "$tmp"
@@ -273,9 +283,9 @@ gateway_request() {
 
   local url="${HERMES_GATEWAY_PROBE_URL%/}${path}"
   if [[ -n "$data" ]]; then
-    RESPONSE_CODE="$(curl -s -o "$tmp" -w "%{http_code}" -X "$method" -H "Authorization: Bearer ${HERMES_GATEWAY_API_KEY}" -H "Content-Type: application/json" "$url" --data "$data" || true)"
+    RESPONSE_CODE="$(curl -s -o "$tmp" -w "%{http_code}" -X "$method" -H @<(gateway_auth_header) -H "Content-Type: application/json" "$url" --data "$data" || true)"
   else
-    RESPONSE_CODE="$(curl -s -o "$tmp" -w "%{http_code}" -X "$method" -H "Authorization: Bearer ${HERMES_GATEWAY_API_KEY}" "$url" || true)"
+    RESPONSE_CODE="$(curl -s -o "$tmp" -w "%{http_code}" -X "$method" -H @<(gateway_auth_header) "$url" || true)"
   fi
   RESPONSE_BODY="$(cat "$tmp")"
   if [[ -n "$output_file" ]]; then
@@ -290,7 +300,7 @@ wait_http_ready() {
   local started now code
   started="$(date +%s)"
   while true; do
-    code="$(curl -sS -o /dev/null -w "%{http_code}" -H "Authorization: Bearer ${HERMES_GATEWAY_API_KEY}" "$url" || true)"
+    code="$(curl -sS -o /dev/null -w "%{http_code}" -H @<(gateway_auth_header) "$url" || true)"
     if [[ "$code" == "200" ]]; then
       return 0
     fi
@@ -303,7 +313,7 @@ wait_http_ready() {
 }
 
 require_board_auth() {
-  if [[ ${#AUTH_HEADERS[@]} -eq 0 ]]; then
+  if [[ -z "$(auth_header_lines)" ]]; then
     fail "board/operator auth required. Set PAPERCLIP_COOKIE, PAPERCLIP_AUTH_HEADER, or a board-capable PAPERCLIP_API_KEY."
   fi
   api_request "GET" "/companies"
@@ -668,7 +678,7 @@ assert_direct_gateway_run() {
 
   local events_file="${HERMES_SMOKE_DIAG_DIR}/direct-run-${DIRECT_RUN_ID}-events.sse"
   curl -sS --max-time "$HERMES_DIRECT_RUN_EVENTS_TIMEOUT_SEC" -N \
-    -H "Authorization: Bearer ${HERMES_GATEWAY_API_KEY}" \
+    -H @<(gateway_auth_header) \
     "${HERMES_GATEWAY_PROBE_URL%/}/v1/runs/${DIRECT_RUN_ID}/events" \
     > "${events_file}.raw" || true
   redact_text "$(cat "${events_file}.raw")" > "$events_file"
