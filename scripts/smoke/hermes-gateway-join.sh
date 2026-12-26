@@ -81,15 +81,22 @@ case "${1:-}" in
     ;;
 esac
 
-AUTH_HEADERS=()
-if [[ -n "${PAPERCLIP_AUTH_HEADER:-}" ]]; then
-  AUTH_HEADERS+=(-H "Authorization: ${PAPERCLIP_AUTH_HEADER}")
-elif [[ -n "${PAPERCLIP_API_KEY:-}" ]]; then
-  AUTH_HEADERS+=(-H "Authorization: Bearer ${PAPERCLIP_API_KEY}")
-fi
-if [[ -n "${PAPERCLIP_COOKIE:-}" ]]; then
-  AUTH_HEADERS+=(-H "Cookie: ${PAPERCLIP_COOKIE}")
-fi
+# Headers reach curl through a file descriptor so secrets stay out of process arguments.
+auth_header_lines() {
+  if [[ -n "${PAPERCLIP_AUTH_HEADER:-}" ]]; then
+    printf 'Authorization: %s\n' "$PAPERCLIP_AUTH_HEADER"
+  elif [[ -n "${PAPERCLIP_API_KEY:-}" ]]; then
+    printf 'Authorization: Bearer %s\n' "$PAPERCLIP_API_KEY"
+  fi
+  if [[ -n "${PAPERCLIP_COOKIE:-}" ]]; then
+    printf 'Cookie: %s\n' "$PAPERCLIP_COOKIE"
+  fi
+}
+
+gateway_auth_header() {
+  printf 'Authorization: Bearer %s\n' "$HERMES_GATEWAY_API_KEY"
+}
+
 
 RESPONSE_CODE=""
 RESPONSE_BODY=""
@@ -140,9 +147,9 @@ api_request() {
   fi
 
   if [[ -n "$data" ]]; then
-    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" "${AUTH_HEADERS[@]}" -H "Content-Type: application/json" "$url" --data "$data")"
+    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" -H @<(auth_header_lines) -H "Content-Type: application/json" "$url" --data "$data")"
   else
-    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" "${AUTH_HEADERS[@]}" "$url")"
+    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" -H @<(auth_header_lines) "$url")"
   fi
   RESPONSE_BODY="$(cat "$tmp")"
   rm -f "$tmp"
@@ -271,7 +278,7 @@ probe_hermes_gateway() {
     log "Paperclip will store Hermes gateway URL ${HERMES_GATEWAY_API_BASE_URL}"
   fi
   local code
-  code="$(curl -sS -o /dev/null -w "%{http_code}" --max-time "$GATEWAY_PROBE_TIMEOUT_SEC" -H "Authorization: Bearer ${HERMES_GATEWAY_API_KEY}" "$health_url" || true)"
+  code="$(curl -sS -o /dev/null -w "%{http_code}" --max-time "$GATEWAY_PROBE_TIMEOUT_SEC" -H @<(gateway_auth_header) "$health_url" || true)"
   if [[ "$code" != "200" ]]; then
     fail "Hermes gateway health probe failed before mutating Paperclip state: ${health_url} returned HTTP ${code}. Start Hermes with API_SERVER_ENABLED=true API_SERVER_KEY=<key> hermes gateway run --replace --accept-hooks, or set HERMES_GATEWAY_API_BASE_URL/HERMES_GATEWAY_API_KEY."
   fi
