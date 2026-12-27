@@ -60,7 +60,7 @@ Every proposal must satisfy all of these:
 
 ### 1) Confirm target and scope
 
-```sh
+```bash
 curl -sS "$PAPERCLIP_API_URL/api/agents/<targetAgentId>" \
   -H @<(printf 'Authorization: Bearer %s' "$PAPERCLIP_API_KEY")
 ```
@@ -69,14 +69,14 @@ Record `name`, `role`, `reportsTo`, `adapterType`, `adapterConfig.instructionsFi
 
 ### 2) Pull the recent record
 
-```sh
+```bash
 curl -sS "$PAPERCLIP_API_URL/api/companies/$PAPERCLIP_COMPANY_ID/issues?assigneeAgentId=<targetAgentId>&status=done,in_review,blocked&limit=25" \
   -H @<(printf 'Authorization: Bearer %s' "$PAPERCLIP_API_KEY")
 ```
 
 For each issue, pull the trajectory substrate — the issue body and its comments:
 
-```sh
+```bash
 curl -sS "$PAPERCLIP_API_URL/api/issues/<issueId>" -H @<(printf 'Authorization: Bearer %s' "$PAPERCLIP_API_KEY")
 curl -sS "$PAPERCLIP_API_URL/api/issues/<issueId>/comments" -H @<(printf 'Authorization: Bearer %s' "$PAPERCLIP_API_KEY")
 ```

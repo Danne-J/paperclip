@@ -147,7 +147,7 @@ api_request() {
   fi
 
   if [[ -n "$data" ]]; then
-    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" -H @<(auth_header_lines) -H "Content-Type: application/json" "$url" --data "$data")"
+    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" -H @<(auth_header_lines) -H "Content-Type: application/json" "$url" --data-binary @<(printf '%s' "$data"))"
   else
     RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" -H @<(auth_header_lines) "$url")"
   fi
@@ -323,10 +323,9 @@ assert_onboarding_contains "$ONBOARDING_TEXT" "API_SERVER_KEY"
 assert_onboarding_contains "$ONBOARDING_TEXT" "hermes gateway run --replace --accept-hooks"
 assert_onboarding_contains "$ONBOARDING_TEXT" "agentDefaultsPayload.apiBaseUrl"
 
-JOIN_PAYLOAD="$(jq -nc \
+JOIN_PAYLOAD="$(GATEWAY_KEY="$HERMES_GATEWAY_API_KEY" jq -nc \
   --arg name "$HERMES_AGENT_NAME" \
   --arg apiBaseUrl "$HERMES_GATEWAY_API_BASE_URL" \
-  --arg apiKey "$HERMES_GATEWAY_API_KEY" \
   --arg paperclipApiUrl "$PAPERCLIP_API_URL_FOR_HERMES" \
   --arg sessionKeyStrategy "$HERMES_GATEWAY_SESSION_KEY_STRATEGY" \
   --argjson timeoutSec "$HERMES_GATEWAY_TIMEOUT_SEC" \
@@ -338,7 +337,7 @@ JOIN_PAYLOAD="$(jq -nc \
     capabilities: "Hermes gateway Docker smoke harness",
     agentDefaultsPayload: {
       apiBaseUrl: $apiBaseUrl,
-      apiKey: $apiKey,
+      apiKey: env.GATEWAY_KEY,
       sessionKeyStrategy: $sessionKeyStrategy,
       timeoutSec: $timeoutSec
     }
@@ -381,7 +380,7 @@ if [[ "$RESPONSE_CODE" == "201" ]]; then
 fi
 
 log "claiming API key with one-time claim secret"
-CLAIM_PAYLOAD="$(jq -nc --arg secret "$CLAIM_SECRET" '{claimSecret:$secret}')"
+CLAIM_PAYLOAD="$(SECRET="$CLAIM_SECRET" jq -nc '{claimSecret:env.SECRET}')"
 api_request "POST" "$CLAIM_API_PATH" "$CLAIM_PAYLOAD"
 assert_status "201"
 AGENT_API_KEY="$(assert_json_has_string '.token')"
@@ -406,7 +405,7 @@ if [[ "$(strip_trailing_slash "$STORED_API_BASE_URL")" != "$(strip_trailing_slas
   fail "stored apiBaseUrl mismatch: expected $(strip_trailing_slash "$HERMES_GATEWAY_API_BASE_URL"), got $(strip_trailing_slash "$STORED_API_BASE_URL")"
 fi
 
-if jq -e --arg raw "$HERMES_GATEWAY_API_KEY" '.adapterConfig.apiKey == $raw' <<<"$RESPONSE_BODY" >/dev/null; then
+if GATEWAY_KEY="$HERMES_GATEWAY_API_KEY" jq -e '.adapterConfig.apiKey == env.GATEWAY_KEY' <<<"$RESPONSE_BODY" >/dev/null; then
   fail "stored adapterConfig.apiKey leaked the raw Hermes API key"
 fi
 if ! jq -e '(.adapterConfig.apiKey.type // "") == "secret_ref"' <<<"$RESPONSE_BODY" >/dev/null; then
@@ -433,13 +432,12 @@ log "agentApiKeySha256=$(hash_prefix "$AGENT_API_KEY") len=${#AGENT_API_KEY}"
 
 if [[ -n "$HERMES_JOIN_OUTPUT_FILE" ]]; then
   mkdir -p "$(dirname "$HERMES_JOIN_OUTPUT_FILE")"
-  jq -nc \
+  AGENT_KEY="$AGENT_API_KEY" jq -nc \
     --arg companyId "$COMPANY_ID" \
     --arg inviteId "$INVITE_ID" \
     --arg joinRequestId "$JOIN_REQUEST_ID" \
     --arg agentId "$CREATED_AGENT_ID" \
     --arg keyId "$KEY_ID" \
-    --arg agentApiKey "$AGENT_API_KEY" \
     --arg hermesGatewayApiKeySha256 "$(hash_prefix "$HERMES_GATEWAY_API_KEY")" \
     --arg agentApiKeySha256 "$(hash_prefix "$AGENT_API_KEY")" \
     '{
@@ -448,7 +446,7 @@ if [[ -n "$HERMES_JOIN_OUTPUT_FILE" ]]; then
       joinRequestId: $joinRequestId,
       agentId: $agentId,
       keyId: $keyId,
-      agentApiKey: $agentApiKey,
+      agentApiKey: env.AGENT_KEY,
       hermesGatewayApiKeySha256: $hermesGatewayApiKeySha256,
       agentApiKeySha256: $agentApiKeySha256
     }' > "$HERMES_JOIN_OUTPUT_FILE"

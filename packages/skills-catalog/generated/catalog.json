@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "packageName": "@paperclipai/skills-catalog",
   "packageVersion": "0.3.1",
-  "generatedAt": "2026-12-26T09:25:12.241Z",
+  "generatedAt": "2026-12-27T15:33:01.949Z",
   "skills": [
     {
       "id": "paperclipai:bundled:docs:doc-maintenance",
@@ -102,11 +102,11 @@
         {
           "path": "SKILL.md",
           "kind": "skill",
-          "sizeBytes": 12078,
-          "sha256": "259ff363fd36e9d8faffd3bdf5a2e781ee77d6cf0b07989b8e5e577317a3b28c"
+          "sizeBytes": 12084,
+          "sha256": "9f065409b9afd08022a509f00d51a167aeaf11bac350ad2baf98c1098737127c"
         }
       ],
-      "contentHash": "sha256:f8285acc82e811b604304f3dc4e1a6fdc986c1036e537e08eec63e43509c219f"
+      "contentHash": "sha256:d5cb69316c7d40fedfba046a749884179e34eef36d7bf7a8d3f2cb80f7c710db"
     },
     {
       "id": "paperclipai:bundled:paperclip-operations:status-card-query",
@@ -172,11 +172,11 @@
         {
           "path": "SKILL.md",
           "kind": "skill",
-          "sizeBytes": 8887,
-          "sha256": "0d7b2af8dab60efe732d56226e4371704295be449f2f9fce45d8be80fc74dc74"
+          "sizeBytes": 8889,
+          "sha256": "5e73e6624b7c60078c89afa3cd60cef2df0240093a8fe505def45314cffc533f"
         }
       ],
-      "contentHash": "sha256:acad044e5b78c135ed895b825272a9a53a11011940700ee8ce52ca1e09de6e51"
+      "contentHash": "sha256:ee9072b20b42b679a66d35dea2beb6708e470e832533bed402e35e208eb8f5a7"
     },
     {
       "id": "paperclipai:bundled:paperclip-operations:task-planning",

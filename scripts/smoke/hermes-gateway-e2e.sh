@@ -256,7 +256,7 @@ api_request() {
   fi
 
   if [[ -n "$data" ]]; then
-    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" -H @<(auth_header_lines) "${AUTH_HEADERS[@]}" -H "Content-Type: application/json" "$url" --data "$data")"
+    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" -H @<(auth_header_lines) "${AUTH_HEADERS[@]}" -H "Content-Type: application/json" "$url" --data-binary @<(printf '%s' "$data"))"
   else
     RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" -H @<(auth_header_lines) "${AUTH_HEADERS[@]}" "$url")"
   fi
@@ -283,7 +283,7 @@ gateway_request() {
 
   local url="${HERMES_GATEWAY_PROBE_URL%/}${path}"
   if [[ -n "$data" ]]; then
-    RESPONSE_CODE="$(curl -s -o "$tmp" -w "%{http_code}" -X "$method" -H @<(gateway_auth_header) -H "Content-Type: application/json" "$url" --data "$data" || true)"
+    RESPONSE_CODE="$(curl -s -o "$tmp" -w "%{http_code}" -X "$method" -H @<(gateway_auth_header) -H "Content-Type: application/json" "$url" --data-binary @<(printf '%s' "$data") || true)"
   else
     RESPONSE_CODE="$(curl -s -o "$tmp" -w "%{http_code}" -X "$method" -H @<(gateway_auth_header) "$url" || true)"
   fi
@@ -551,12 +551,14 @@ write_hermes_model_config() {
 start_container() {
   docker rm -f "$HERMES_CONTAINER_NAME" >/dev/null 2>&1 || true
 
+  # "-e NAME" makes docker read the value from its environment, not from its arguments.
+  export API_SERVER_KEY="$HERMES_GATEWAY_API_KEY"
   local args=(
     run -d
     --name "$HERMES_CONTAINER_NAME"
     -p "127.0.0.1:${HERMES_GATEWAY_PORT}:8642"
     -e API_SERVER_ENABLED=true
-    -e API_SERVER_KEY="$HERMES_GATEWAY_API_KEY"
+    -e API_SERVER_KEY
     -e API_SERVER_HOST=0.0.0.0
     -e API_SERVER_PORT=8642
     -e PAPERCLIP_API_URL="$PAPERCLIP_API_URL_FOR_HERMES"
@@ -568,7 +570,8 @@ start_container() {
   local provider_keys=()
   for provider_key in "${HERMES_PROVIDER_ENV_KEYS[@]}"; do
     if [[ -n "${!provider_key-}" ]]; then
-      args+=(-e "${provider_key}=${!provider_key}")
+      export "${provider_key?}"
+      args+=(-e "$provider_key")
       provider_keys+=("$provider_key")
     fi
   done
@@ -791,7 +794,7 @@ join_hermes_agent() {
 install_claimed_key_in_container() {
   log "placing newly claimed Paperclip key in container workspace"
   local key_file="${HERMES_SMOKE_STATE_DIR}/workspace/paperclip-claimed-api-key.json"
-  jq -nc --arg token "$AGENT_API_KEY" '{token:$token,apiKey:$token}' > "$key_file"
+  AGENT_KEY="$AGENT_API_KEY" jq -nc '{token:env.AGENT_KEY,apiKey:env.AGENT_KEY}' > "$key_file"
   # The host-created bind-mounted file must be readable by the non-root hermes
   # user inside the container. The state dir is still per-run and deleted on
   # success unless HERMES_SMOKE_KEEP=1.
@@ -956,7 +959,7 @@ scan_diagnostics_for_secret_leaks() {
     [[ "$file" == "$JOIN_OUTPUT_FILE" ]] && continue
     local secret
     for secret in "${secrets[@]}"; do
-      if grep -Fq "$secret" "$file"; then
+      if grep -Fq -f <(printf '%s\n' "$secret") "$file"; then
         fail "raw secret leaked in diagnostics file ${file}"
       fi
     done
