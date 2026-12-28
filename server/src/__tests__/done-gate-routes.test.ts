@@ -7,9 +7,11 @@ import { activityLog, agents, companies, companyMemberships, createDb, heartbeat
 import { getEmbeddedPostgresTestSupport, startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
 import { uniqueIssuePrefix } from "./helpers/issue-prefix.js";
 import { errorHandler } from "../middleware/index.js";
+import { headlessChannelsSchemasRoutes } from "../routes/headless-channels-schemas.js";
 import { issueRoutes } from "../routes/issues.js";
 import { documentService } from "../services/documents.js";
 import { issueService } from "../services/issues.js";
+import { buildHostServices } from "../services/plugin-host-services.js";
 
 const support = await getEmbeddedPostgresTestSupport();
 const describeDb = support.supported ? describe : describe.skip;
@@ -53,6 +55,8 @@ describeDb("done gate", () => {
             memberships: [{ companyId, membershipRole: "owner", status: "active" }] };
       next();
     });
+    // Same order as app.ts: the headless PATCH takes some requests before issueRoutes sees them.
+    app.use("/api", headlessChannelsSchemasRoutes(db));
     app.use("/api", issueRoutes(db, {} as any));
     app.use(errorHandler);
   });
@@ -124,7 +128,7 @@ describeDb("done gate", () => {
     expect((await read(id)).status).toBe("in_progress");
     const res = await close(id, { unverifiedCloseReason });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
-    expect(await read(id)).toMatchObject({ status: "done", kvLabels: { area: "auth", verification: "ej-verifierad" } });
+    expect(await read(id)).toMatchObject({ status: "done", kvLabels: { area: "auth", "paperclip.verification": "ej-verifierad" } });
     expect((await comments(id)).map((row) => [row.authorUserId, row.body])).toEqual([
       ["board-user", `**Stängd som ej verifierad.** Skäl: ${unverifiedCloseReason}`],
     ]);
@@ -133,5 +137,97 @@ describeDb("done gate", () => {
 
     await issueService(db).update(id, { status: "todo" });
     expect((await read(id)).kvLabels).toEqual({ area: "auth" });
+  });
+
+  describe("headless PATCH", () => {
+    const headless = (id: string, body: Record<string, unknown>) =>
+      request(app).patch(`/api/issues/${id}`).set("x-paperclip-actor-profile", "Closer").send(body);
+
+    it("refuses an agent close that sends the profile header, and accepts it with evidence", async () => {
+      const id = await card();
+      const refused = await headless(id, { status: "done" });
+      expect(refused.status, JSON.stringify(refused.body)).toBe(422);
+      expect(refused.body.details).toMatchObject({ code: "acceptance_evidence_required" });
+      expect(await read(id)).toMatchObject({ status: "in_progress", completedAt: null });
+      await writeEvidence(id);
+      const res = await headless(id, { status: "done" });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect((await read(id)).status).toBe("done");
+    });
+
+    it("refuses a board key close that sends labels", async () => {
+      actor = "board_key";
+      const id = await card();
+      const res = await close(id, { labels: { verification: "verified" } });
+      expect(res.status, JSON.stringify(res.body)).toBe(422);
+      expect(res.body.details).toMatchObject({ code: "acceptance_evidence_required" });
+      expect(await read(id)).toMatchObject({ status: "in_progress", kvLabels: {} });
+    });
+
+    it("does not let a caller write the not-verified marker, and removes it on reopen", async () => {
+      actor = "board_key";
+      const id = await card({ status: "done", kvLabels: { area: "auth", "paperclip.verification": "ej-verifierad" } });
+      expect((await request(app).patch(`/api/issues/${id}`).send({ labels: { "paperclip.verification": "verified" } })).status).toBe(400);
+      expect((await request(app).patch(`/api/issues/${id}`).send({ kvLabels: { "paperclip.verification": null } })).status).toBe(400);
+      expect((await request(app).patch(`/api/issues/${id}`).send({ labels: { team: "core" } })).status).toBe(200);
+      expect((await read(id)).kvLabels).toEqual({ area: "auth", team: "core", "paperclip.verification": "ej-verifierad" });
+      expect((await request(app).patch(`/api/issues/${id}`).send({ status: "todo", labels: {} })).status).toBe(200);
+      expect((await read(id)).kvLabels).toEqual({ area: "auth", team: "core" });
+    });
+
+    it("closes without evidence when the flag is off", async () => {
+      delete process.env.PAPERCLIP_DONE_GATE_ENABLED;
+      expect((await headless(await card(), { status: "done" })).status).toBe(200);
+    });
+  });
+
+  it("does not let a plugin patch close as not verified, write the marker or change the origin", async () => {
+    const bus = { forPlugin: () => ({ emit: async () => {}, subscribe: () => {} }) } as any;
+    const plugin = buildHostServices(db, "plugin-record-id", "paperclip.missions", bus);
+    const patch = (issueId: string, value: Record<string, unknown>) => plugin.issues.update({ issueId, companyId, patch: value as any });
+    const id = await card();
+    for (const extra of [{ closeAsNotVerified: true }, { signedInPerson: true }, { options: { closeAsNotVerified: true } }]) {
+      await expect(patch(id, { status: "done", ...extra })).rejects.toMatchObject({ status: 422, details: { code: "acceptance_evidence_required" } });
+    }
+    await expect(patch(id, { description: "x", actorUserId: "board-user" })).rejects.toMatchObject({ details: { code: "acceptance_criteria_locked" } });
+    await patch(id, { kvLabels: { area: "auth", "paperclip.verification": "ej-verifierad" } });
+    expect(await read(id)).toMatchObject({ status: "in_progress", kvLabels: { area: "auth" } });
+    expect((await read(id)).kvLabels).not.toHaveProperty("paperclip.verification");
+    const manual = await card({ description: "No criteria" });
+    await expect(patch(manual, { originKind: "plugin:paperclip.missions" })).rejects.toMatchObject({ details: { code: "acceptance_criteria_locked" } });
+  });
+
+  describe("stated criteria", () => {
+    const description = "Intro\n\n## Done when\n- one\n- two\n- three";
+    // An empty label patch is enough to send the request through the headless handler.
+    const edit = (id: string, next: string | null, headless = false) =>
+      request(app).patch(`/api/issues/${id}`).send({ description: next, ...(headless ? { labels: {} } : {}) });
+
+    it.each([["agent", false], ["agent", true], ["board_key", false], ["board_key", true]] as const)(
+      "keeps them when %s edits the description (headless: %s)", async (source, headless) => {
+        actor = source;
+        const id = await card({ description });
+        for (const next of ["x", null, "## Done when\n- one\n- two", "## Done when\n- one\n- 2\n- three", "## Done when\n- new\n- one\n- two\n- three"]) {
+          const res = await edit(id, next, headless);
+          expect(res.status, JSON.stringify([next, res.body])).toBe(422);
+          expect(res.body.details).toMatchObject({ code: "acceptance_criteria_locked" });
+        }
+        expect((await read(id)).description).toBe(description);
+        const added = "New intro\n\n## Done when\n- [x] one\n- two\n- three\n- four";
+        const res = await edit(id, added, headless);
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect((await read(id)).description).toBe(added);
+      });
+
+    it("lets a signed-in person change them, and anyone when the flag is off", async () => {
+      actor = "session";
+      const id = await card({ description });
+      expect((await edit(id, "## Done when\n- one")).status).toBe(200);
+      expect((await edit(id, "## Done when\n- 1", true)).status).toBe(200);
+      actor = "agent";
+      expect((await edit(id, "x")).status).toBe(422);
+      delete process.env.PAPERCLIP_DONE_GATE_ENABLED;
+      expect((await edit(id, "x")).status).toBe(200);
+    });
   });
 });

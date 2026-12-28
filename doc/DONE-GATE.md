@@ -2,7 +2,7 @@
 
 ## Turning it on
 
-The gate is behind `PAPERCLIP_DONE_GATE_ENABLED=true` (default off). Before you turn it on, tell every agent and every script that closes tasks about the evidence document below. A close without it fails.
+The gate is behind `PAPERCLIP_DONE_GATE_ENABLED=true` (default off). Before you turn it on, tell every agent and every script that closes tasks about the evidence document below. A close without it fails. Tell them also that they cannot rewrite stated criteria.
 
 ## Rule
 
@@ -49,14 +49,21 @@ A native run that reports `done` without evidence gets the same message and can 
 
 Only a person signed in to the web app can do this. When the gate refuses their `done`, the app asks for a reason. The API field is `unverifiedCloseReason` (10 to 2000 characters) together with `status: "done"`. API keys get 403, including keys that belong to a person, because bots use them.
 
-The task gets the label `verification=ej-verifierad`, a comment with the reason, and the reason in the activity log. The label is removed when the task is reopened.
+The task gets the label `paperclip.verification=ej-verifierad`, a comment with the reason, and the reason in the activity log. The label is removed when the task is reopened. Nobody can write or remove the label directly, because the `paperclip.` prefix is reserved.
+
+## Changing the criteria
+
+While the gate is on, only a signed-in person can change, remove or reorder a stated criterion. Agents, API keys and plugins get HTTP 422 with `details.code` `acceptance_criteria_locked`. They can add criteria after the stated ones, tick a checkbox and edit the rest of the description. A plugin cannot change the origin of a manual task.
 
 ## Limits
 
 - The gate checks that evidence is present and has the right shape. It does not run the command or check that the output proves the criterion.
-- An edit to the description before the close changes the criteria. The edit is in the activity log.
 - Evidence from before a reopening still counts. Update the document when a task is reopened.
 - A task created directly as `done` is not checked.
+
+## With the flag off
+
+The evidence check and the criteria lock are off. Three things stay: a signed-in person can still send `unverifiedCloseReason`, which writes the comment and the label; API keys get 403 for that field; and a status change removes the label.
 
 ## Rollback
 

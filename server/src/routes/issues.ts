@@ -16148,9 +16148,10 @@ export function issueRoutes(
         unverifiedCloseReason,
         ...updateFields
       } = req.body;
+      // API keys act for bots and scripts, including keys a person owns.
+      const signedInPerson = req.actor.type === "board" && req.actor.source === "session";
       if (unverifiedCloseReason !== undefined) {
-        // API keys act for bots and scripts, including keys a person owns.
-        if (req.actor.type !== "board" || req.actor.source !== "session") {
+        if (!signedInPerson) {
           throw forbidden("Only a signed-in person can close a task as not verified", { code: "unverified_close_requires_person" });
         }
         if (updateFields.status !== "done" || existing.status === "done") {
@@ -17402,7 +17403,6 @@ export function issueRoutes(
         expectedExecutionStageId,
         expectedExecutionStageAttemptId,
         expectedStatusVersion,
-        ...(unverifiedCloseReason !== undefined ? { closeAsNotVerified: true } : {}),
         ...(checkedExecutionLock ? { expectedExecutionLock: checkedExecutionLock } : {}),
         actorAgentId: actor.agentId ?? null,
         actorRunId: actor.agentId ? actor.runId : null,
@@ -17421,6 +17421,16 @@ export function issueRoutes(
         updateFields.status === "done" || updateFields.status === "cancelled";
       const updateIssue = (tx?: Parameters<typeof svc.update>[2]) => {
         resolvedLockedOutputBlock = null;
+        if (signedInPerson && (unverifiedCloseReason !== undefined || updateFields.description !== undefined)) {
+          return svc.update(
+            id,
+            issueUpdateData,
+            tx ?? db,
+            shouldCollectCompletionPublication ? postCommitActivityPublications : undefined,
+            tx && shouldCollectTerminalIssueActions ? postCommitIssueActions : undefined,
+            { signedInPerson, closeAsNotVerified: unverifiedCloseReason !== undefined },
+          );
+        }
         if (tx) {
           if (shouldCollectCompletionPublication) {
             return svc.update(

@@ -5,8 +5,9 @@ import { unprocessable } from "../errors.js";
 /** The task document that holds the observed evidence. See doc/DONE-GATE.md. */
 export const DONE_EVIDENCE_DOCUMENT_KEY = "evidence";
 export const DONE_GATE_ERROR_CODE = "acceptance_evidence_required";
-/** Marks a task that a person closed without evidence. */
-export const VERIFICATION_LABEL = "verification";
+export const CRITERIA_LOCKED_ERROR_CODE = "acceptance_criteria_locked";
+/** Marks a task that a person closed without evidence. The `paperclip.` prefix is reserved, so label writes cannot set or clear it. */
+export const VERIFICATION_LABEL = "paperclip.verification";
 export const NOT_VERIFIED = "ej-verifierad";
 
 const CLOCK_SKEW_MS = 5 * 60_000;
@@ -237,4 +238,46 @@ export function doneGateMessage(state: DoneGateState) {
 export async function assertDoneGateSatisfied(db: Db, issue: DoneGateIssue) {
   const state = await readDoneGate(db, issue);
   if (!state.satisfied) throw unprocessable(doneGateMessage(state), { code: DONE_GATE_ERROR_CODE, missing: state.missing });
+}
+
+const normalizeCriterion = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/**
+ * Refuses an update that lowers what the gate asks for. Without this, a closer
+ * could rewrite the criteria first and then prove less. Criteria can be added
+ * after the stated ones, so the evidence numbers stay valid.
+ */
+export function assertAcceptanceCriteriaKept(
+  issue: Pick<DoneGateIssue, "description" | "originKind">,
+  next: Pick<Partial<DoneGateIssue>, "description" | "originKind">,
+  signedInPerson: boolean,
+) {
+  if (!doneGateEnabled() || signedInPerson) return;
+  const stated = parseAcceptanceCriteria(issue.description);
+  if (next.description !== undefined && next.description !== issue.description) {
+    const kept = parseAcceptanceCriteria(next.description);
+    const changed = stated.findIndex((text, index) => normalizeCriterion(text) !== normalizeCriterion(kept[index] ?? ""));
+    if (changed >= 0) {
+      throw unprocessable(
+        `Only a signed-in person can change or remove a stated acceptance criterion. Criterion ${changed + 1} would change: "${stated[changed]!.slice(0, 300)}". ` +
+          "Keep the stated criteria and their order. You can add new ones after them.",
+        { code: CRITERIA_LOCKED_ERROR_CODE, criterion: changed + 1 },
+      );
+    }
+  }
+  // A manual task needs evidence even without stated criteria; other origins do not.
+  if (next.originKind !== undefined && (issue.originKind ?? "manual") === "manual" && (next.originKind ?? "manual") !== "manual") {
+    throw unprocessable("The origin of a manual task cannot change while the done gate is on", { code: CRITERIA_LOCKED_ERROR_CODE });
+  }
+}
+
+/** The labels to store. Only the close itself sets the marker, and any other status change removes it. */
+export function withVerificationMarker(
+  labels: Record<string, string>,
+  stored: Record<string, string> | null | undefined,
+  change: { statusChanges: boolean; closeAsNotVerified: boolean },
+): Record<string, string> {
+  const { [VERIFICATION_LABEL]: _supplied, ...rest } = labels;
+  const marker = change.closeAsNotVerified ? NOT_VERIFIED : change.statusChanges ? undefined : stored?.[VERIFICATION_LABEL];
+  return marker === undefined ? rest : { ...rest, [VERIFICATION_LABEL]: marker };
 }
