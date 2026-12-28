@@ -17944,7 +17944,7 @@ export function issueRoutes(
             changes: issueChanges,
             ...(reviewInteractionId ? { reviewInteractionId } : {}),
             ...(commentBody ? { source: "comment" } : {}),
-              ...(unverifiedCloseReason !== undefined ? { unverifiedCloseReason } : {}),
+            ...(unverifiedCloseReason !== undefined ? { unverifiedCloseReason } : {}),
             ...(resumeRequested === true
               ? { resumeIntent: true, followUpRequested: true }
               : {}),

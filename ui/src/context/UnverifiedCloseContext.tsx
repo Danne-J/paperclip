@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/api/api-error";
+import { issuesApi, type IssueUpdateResponse } from "@/api/issues";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -91,6 +92,17 @@ export function UnverifiedCloseProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function useAskUnverifiedClose() {
-  return useContext(UnverifiedCloseContext);
+/** Updates a task. If the server refuses `done` for lack of evidence, asks for a reason and resends with it. */
+export function useUpdateTaskWithEvidenceCheck() {
+  const ask = useContext(UnverifiedCloseContext);
+  return useCallback(async (id: string, data: Record<string, unknown>): Promise<IssueUpdateResponse> => {
+    try {
+      return await issuesApi.update(id, data);
+    } catch (error) {
+      const missing = data.status === "done" ? missingEvidenceFromError(error) : null;
+      const reason = missing && ask ? await ask(missing) : null;
+      if (!reason) throw error;
+      return issuesApi.update(id, { ...data, unverifiedCloseReason: reason });
+    }
+  }, [ask]);
 }
