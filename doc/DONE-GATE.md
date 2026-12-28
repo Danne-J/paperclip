@@ -49,6 +49,8 @@ A native run that reports `done` without evidence gets the same message and can 
 
 Only a person signed in to the web app can do this. When the gate refuses their `done`, the app asks for a reason. The API field is `unverifiedCloseReason` (10 to 2000 characters) together with `status: "done"`. API keys get 403, including keys that belong to a person, because bots use them.
 
+The close skips review and approval stages that are not finished. It clears their state and does not count as an approval.
+
 The task gets the label `paperclip.verification=ej-verifierad`, a comment with the reason, and the reason in the activity log. The label is removed when the task is reopened. Nobody can write or remove the label directly, because the `paperclip.` prefix is reserved.
 
 ## Changing the criteria

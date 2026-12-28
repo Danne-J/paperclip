@@ -139,6 +139,28 @@ describeDb("done gate", () => {
     expect((await read(id)).kvLabels).toEqual({ area: "auth" });
   });
 
+  it.each(["in_progress", "in_review"] as const)("closes an %s card with a pending approval stage as not verified in one request", async (status) => {
+    const [lander] = await db.insert(agents).values({
+      companyId, name: "Lander", role: "devops", status: "idle", adapterType: "process", adapterConfig: {}, permissions: {},
+    }).returning();
+    const stageId = randomUUID();
+    const executionPolicy = {
+      mode: "normal", commentRequired: true,
+      stages: [{ id: stageId, type: "approval", approvalsNeeded: 1, participants: [{ id: randomUUID(), type: "agent", agentId: lander!.id, userId: null }] }],
+    };
+    const id = await card({ executionPolicy });
+    if (status === "in_review") {
+      expect((await request(app).patch(`/api/issues/${id}`).send({ status: "in_review", comment: "Ready" })).status).toBe(200);
+      expect((await read(id)).executionState).toMatchObject({ status: "pending", currentStageId: stageId });
+    }
+    actor = "session";
+    const res = await close(id, { unverifiedCloseReason: "The demo host is retired" });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(await read(id)).toMatchObject({
+      status: "done", executionState: null, kvLabels: { "paperclip.verification": "ej-verifierad" },
+    });
+  });
+
   describe("headless PATCH", () => {
     const headless = (id: string, body: Record<string, unknown>) =>
       request(app).patch(`/api/issues/${id}`).set("x-paperclip-actor-profile", "Closer").send(body);

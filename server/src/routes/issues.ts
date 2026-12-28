@@ -16719,6 +16719,9 @@ export function issueRoutes(
 
       const transition: ReturnType<typeof applyIssueExecutionPolicyTransition> = expectedStatusVersion !== undefined
         ? { patch: {} }
+        // A person's exception closes the task now. It must not start a review stage, and it is not an approval.
+        : unverifiedCloseReason !== undefined
+        ? { patch: { executionState: null } }
         : applyIssueExecutionPolicyTransition({
         issue: existing,
         policy: nextExecutionPolicy,
