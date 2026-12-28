@@ -55,11 +55,14 @@ The task gets the label `paperclip.verification=ej-verifierad`, a comment with t
 
 While the gate is on, only a signed-in person can change, remove or reorder a stated criterion. Agents, API keys and plugins get HTTP 422 with `details.code` `acceptance_criteria_locked`. They can add criteria after the stated ones, tick a checkbox and edit the rest of the description. A plugin cannot change the origin of a manual task.
 
+The lock covers all text in the criteria section: the criteria, nested items, code blocks, continuation lines and text before or after the list. Adding a nested item or a paragraph to the section is also a change, because it can weaken a criterion. Put notes under a new heading. Changes to whitespace and list markers are allowed.
+
 ## Limits
 
 - The gate checks that evidence is present and has the right shape. It does not run the command or check that the output proves the criterion.
 - Evidence from before a reopening still counts. Update the document when a task is reopened.
 - A task created directly as `done` is not checked.
+- The criteria lock covers the section, not its heading or the text around it. An agent can still write a comment on the criteria elsewhere in the description.
 
 ## With the flag off
 

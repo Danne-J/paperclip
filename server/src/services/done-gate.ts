@@ -61,15 +61,43 @@ function criteriaFromSection(lines: string[]): string[] {
   return prose ? [prose] : [];
 }
 
+/**
+ * All text of a section in blocks: what precedes the list, then each top-level
+ * item with everything below it (nested items, code, continuation lines).
+ */
+function blocksFromSection(lines: string[]): { intro: string; items: string[] } {
+  const fenced = fencedLines(lines);
+  const items = lines.map((line, index) => (fenced[index] ? null : LIST_ITEM.exec(line)));
+  const indentOf = (item: RegExpExecArray) => item[1]!.replace(/\t/g, "    ").length;
+  const top = Math.min(...items.flatMap((item) => (item ? [indentOf(item)] : [])));
+  const blocks = [""];
+  lines.forEach((line, index) => {
+    const item = items[index];
+    if (item && indentOf(item) <= top + 1) blocks.push("");
+    // Without the checkbox and the list marker, so both can change.
+    blocks[blocks.length - 1] += ` ${item ? `- ${item[2]}` : line}`;
+  });
+  const [intro, ...rest] = blocks.map(normalizeText);
+  return { intro: intro!, items: rest };
+}
+
+const normalizeText = (text: string) => text.replace(/\s+/g, " ").trim();
+
 const leadInOf = (line: string) => SECTION_LEAD_IN.exec(line) ?? SECTION_SENTENCE.exec(line);
 
-/** Reads the acceptance criteria a task states. An empty result means it states none. */
-export function parseAcceptanceCriteria(description: string | null | undefined): string[] {
+interface StatedCriteria {
+  criteria: string[];
+  /** Everything the criteria sections say, in order, with the number of the criterion each block belongs to. */
+  blocks: Array<{ criterion: number; text: string }>;
+}
+
+function readStatedCriteria(description: string | null | undefined): StatedCriteria {
   const source = (description ?? "").split(/\r?\n/);
   const sourceFenced = fencedLines(source);
   const lines = source.flatMap((line, index) => (sourceFenced[index] ? [line] : line.replace(MID_LINE_MARKER, "$1\n").split("\n")));
   const fenced = fencedLines(lines);
   const criteria: string[] = [];
+  const blocks: StatedCriteria["blocks"] = [];
   for (let i = 0; i < lines.length; i += 1) {
     if (fenced[i]) continue;
     const heading = SECTION_HEADING.test(lines[i]!);
@@ -89,13 +117,24 @@ export function parseAcceptanceCriteria(description: string | null | undefined):
     const section = lines.slice(i + 1, end);
     const listed = criteriaFromSection(section);
     const hasList = section.some((line) => LIST_ITEM.test(line));
+    const before = criteria.length;
     if (inline && !(hasList && /:$/.test(inline))) {
       if (hasList) criteria.push(inline, ...listed);
       else criteria.push([inline, ...listed].join(" "));
     } else criteria.push(...listed);
+    const { intro, items } = blocksFromSection(section);
+    const introText = normalizeText(`${inline ?? ""} ${intro}`);
+    if (introText) blocks.push({ criterion: before + 1, text: introText });
+    const firstItem = Math.max(before + 1, criteria.length - items.length + 1);
+    items.forEach((text, index) => blocks.push({ criterion: firstItem + index, text }));
     i = end - 1;
   }
-  return criteria;
+  return { criteria, blocks };
+}
+
+/** Reads the acceptance criteria a task states. An empty result means it states none. */
+export function parseAcceptanceCriteria(description: string | null | undefined): string[] {
+  return readStatedCriteria(description).criteria;
 }
 
 export interface DoneEvidenceEntry {
@@ -240,12 +279,12 @@ export async function assertDoneGateSatisfied(db: Db, issue: DoneGateIssue) {
   if (!state.satisfied) throw unprocessable(doneGateMessage(state), { code: DONE_GATE_ERROR_CODE, missing: state.missing });
 }
 
-const normalizeCriterion = (text: string) => text.replace(/\s+/g, " ").trim();
-
 /**
  * Refuses an update that lowers what the gate asks for. Without this, a closer
- * could rewrite the criteria first and then prove less. Criteria can be added
- * after the stated ones, so the evidence numbers stay valid.
+ * could rewrite the criteria first and then prove less. The text below a
+ * criterion is part of it, so a reader never sees a weaker requirement than the
+ * one that was stated. Criteria can be added after the stated ones, so the
+ * evidence numbers stay valid.
  */
 export function assertAcceptanceCriteriaKept(
   issue: Pick<DoneGateIssue, "description" | "originKind">,
@@ -253,15 +292,18 @@ export function assertAcceptanceCriteriaKept(
   signedInPerson: boolean,
 ) {
   if (!doneGateEnabled() || signedInPerson) return;
-  const stated = parseAcceptanceCriteria(issue.description);
   if (next.description !== undefined && next.description !== issue.description) {
-    const kept = parseAcceptanceCriteria(next.description);
-    const changed = stated.findIndex((text, index) => normalizeCriterion(text) !== normalizeCriterion(kept[index] ?? ""));
-    if (changed >= 0) {
+    const stated = readStatedCriteria(issue.description);
+    const kept = readStatedCriteria(next.description);
+    const index = stated.criteria.findIndex((text, i) => normalizeText(text) !== normalizeText(kept.criteria[i] ?? ""));
+    const changed = index >= 0
+      ? { criterion: index + 1, text: stated.criteria[index]! }
+      : stated.blocks.find((block, i) => block.text !== kept.blocks[i]?.text);
+    if (changed) {
       throw unprocessable(
-        `Only a signed-in person can change or remove a stated acceptance criterion. Criterion ${changed + 1} would change: "${stated[changed]!.slice(0, 300)}". ` +
-          "Keep the stated criteria and their order. You can add new ones after them.",
-        { code: CRITERIA_LOCKED_ERROR_CODE, criterion: changed + 1 },
+        `Only a signed-in person can change or remove a stated acceptance criterion. Criterion ${changed.criterion} would change: "${changed.text.slice(0, 300)}". ` +
+          "Keep the stated criteria, the text and code below them, and their order. You can add new criteria after them, and other text under a new heading.",
+        { code: CRITERIA_LOCKED_ERROR_CODE, criterion: changed.criterion },
       );
     }
   }

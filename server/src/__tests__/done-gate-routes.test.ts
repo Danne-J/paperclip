@@ -219,6 +219,59 @@ describeDb("done gate", () => {
         expect((await read(id)).description).toBe(added);
       });
 
+    describe("text below a criterion", () => {
+      const detailed = [
+        "## Acceptance", "All of these:", "- Refuses:", "  - board keys", "  - agent keys", "- Answers", "```", "expected 422", "```",
+        "- Writes a row", "with the actor", "", "## Notes", "free text",
+      ].join("\n");
+
+      it.each([
+        ["a nested item is removed", "  - board keys\n", "", 1],
+        ["a nested item is added", "  - agent keys\n", "  - agent keys\n  - only on demo\n", 1],
+        ["a code block changes", "expected 422", "expected 200", 2],
+        ["a code block is removed", "```\nexpected 422\n```\n", "", 2],
+        ["a continuation line is removed", "with the actor\n", "", 3],
+        ["a continuation line changes", "with the actor", "if possible", 3],
+        ["the text before the list changes", "All of these:", "One of these:", 1],
+        ["a heading cuts the section short", "  - board keys", "## Notes\n  - board keys", 2],
+      ])("refuses the edit when %s", async (_name, from, to, criterion) => {
+        const next = detailed.replace(from, to);
+        expect(next).not.toBe(detailed);
+        const id = await card({ description: detailed });
+        for (const source of ["agent", "board_key"] as const) {
+          for (const headless of [false, true]) {
+            actor = source;
+            const res = await edit(id, next, headless);
+            expect(res.status, JSON.stringify(res.body)).toBe(422);
+            expect(res.body.details).toEqual({ code: "acceptance_criteria_locked", criterion });
+          }
+        }
+        expect((await read(id)).description).toBe(detailed);
+        actor = "session";
+        expect((await edit(id, next)).status).toBe(200);
+      });
+
+      it("allows a tick, a new criterion last, and other text", async () => {
+        actor = "agent";
+        const id = await card({ description: detailed });
+        const next = detailed.replace("- Refuses:", "* [x] Refuses:").replace("with the actor\n", "with the actor\n- Logs it\n").replace("free text", "edited");
+        const res = await edit(id, next);
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect((await read(id)).description).toBe(next);
+      });
+
+      it.each([
+        ["only a code block", "Acceptance:\n```\nexpected 422\n```"],
+        ["prose and a code block", "Acceptance: it answers\n```\nexpected 422\n```"],
+      ])("covers a section with %s", async (_name, description) => {
+        actor = "agent";
+        const id = await card({ description });
+        const res = await edit(id, description.replace("422", "200"));
+        expect(res.status, JSON.stringify(res.body)).toBe(422);
+        expect(res.body.details).toEqual({ code: "acceptance_criteria_locked", criterion: 1 });
+      });
+    });
+
     it("lets a signed-in person change them, and anyone when the flag is off", async () => {
       actor = "session";
       const id = await card({ description });
