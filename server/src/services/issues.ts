@@ -281,6 +281,7 @@ import {
   buildInitialIssueMonitorFields,
   normalizeIssueExecutionPolicy,
 } from "./issue-execution-policy.js";
+import { assertDoneGateSatisfied, NOT_VERIFIED, VERIFICATION_LABEL } from "./done-gate.js";
 import { assertQualityReviewPolicyMutation, assertQualityReviewPolicyReuse, assertRequiredQualityReviewComplete, requiredQualityReview } from "./required-quality-review.js";
 import { instanceSettingsService } from "./instance-settings.js";
 import { redactCurrentUserText } from "../log-redaction.js";
@@ -12801,6 +12802,8 @@ export function issueService(db: Db) {
         expectedExecutionStageAttemptId?: string | null;
         expectedStatusVersion?: number;
         deliveryAttestationId?: string;
+        /** Set by the route only for a signed-in person who gave a reason. Skips the evidence check. */
+        closeAsNotVerified?: boolean;
 
         /**
          * The execution lock the caller checked before allowing a status change
@@ -12912,6 +12915,7 @@ export function issueService(db: Db) {
         expectedExecutionStageAttemptId,
         expectedStatusVersion,
         deliveryAttestationId,
+        closeAsNotVerified,
 
         expectedExecutionLock,
         parentDepthPolicy: _parentDepthPolicy,
@@ -13270,6 +13274,18 @@ export function issueService(db: Db) {
         if ((patch.status ?? receiptExisting.status) === "done" &&
             (receiptExisting.status !== "done" || issueData.executionPolicy !== undefined)) {
           await assertRequiredQualityReviewComplete(tx as Db, { ...receiptExisting, executionPolicy: issueData.executionPolicy === undefined ? receiptExisting.executionPolicy : issueData.executionPolicy }, true);
+        }
+        if (patch.status !== undefined && patch.status !== receiptExisting.status) {
+          const closing = patch.status === "done";
+          // The stored criteria count, not ones rewritten in the same request.
+          if (closing && !closeAsNotVerified) await assertDoneGateSatisfied(tx as Db, receiptExisting);
+          const labels = patch.kvLabels ?? receiptExisting.kvLabels ?? {};
+          if (closing && closeAsNotVerified) {
+            patch.kvLabels = { ...labels, [VERIFICATION_LABEL]: NOT_VERIFIED };
+          } else if (labels[VERIFICATION_LABEL] === NOT_VERIFIED) {
+            const { [VERIFICATION_LABEL]: _notVerified, ...verifiedLabels } = labels;
+            patch.kvLabels = verifiedLabels;
+          }
         }
         if (expectedStatusVersion !== undefined && (
           receiptExisting.statusVersion !== expectedStatusVersion || receiptExisting.status !== "backlog"

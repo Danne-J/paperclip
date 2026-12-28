@@ -43,6 +43,7 @@ import { DELIVERY_QUEUES, notifyDeliveryWork } from "./delivery-work-notificatio
 import { ensureChannel, validateWritableKvLabelsOrThrow } from "./headless-channels.js";
 import { issueTreeControlService } from "./issue-tree-control.js";
 import { listIssueDependencyReadinessMap } from "./issues.js";
+import { assertDoneGateSatisfied } from "./done-gate.js";
 import { assertRequiredQualityReviewComplete } from "./required-quality-review.js";
 import {
   validateSchemaBlocks,
@@ -1204,6 +1205,7 @@ export async function completeTaskClaim(
     }
 
     await assertRequiredQualityReviewComplete(tx as unknown as Db, issue, true);
+    await assertDoneGateSatisfied(tx as unknown as Db, issue);
     if (actor.agentId) {
       const [pendingToolReview] = await tx
         .select({ id: toolActionRequests.id })

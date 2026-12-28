@@ -1161,6 +1161,8 @@ export const updateIssueSchema = objectWithoutDefaults(
     // for a workspace_delivery terminal transition; see
     // doc/execution-semantics.md, "Terminal transition contract".
     deliveryAttestationId: z.string().uuid().optional(),
+    /** Closes the task as not verified. Accepted only from a signed-in person, never from a key or an agent. */
+    unverifiedCloseReason: z.string().trim().min(10).max(2000).optional(),
   });
 
 export type UpdateIssue = z.infer<typeof updateIssueSchema>;

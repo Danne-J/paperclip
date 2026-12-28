@@ -1,5 +1,6 @@
 import { NativeDeliverableEvidenceError, validateNativeDeliverableEvidence } from "./native-deliverable-feedback.js";
 import { readRequiredQualityReview } from "../required-quality-review.js";
+import { readDoneGate } from "../done-gate.js";
 import { completionReviewStageEntry } from "../issue-execution-policy.js";
 import { hasNativeWorkspaceFinalizationOwner } from "./native-workspace-finalization-recovery-state.js";
 import { and, desc, eq, gt, or, sql } from "drizzle-orm";
@@ -270,6 +271,7 @@ export async function reassessNativeStatusFromSource(
       ? await pendingNativeGovernance({ db, companyId: row.companyId, issueId: row.issueId,
           runId: row.runId, executionState: record(currentIssue.executionState) }) : null;
     const qualityReview = currentIssue ? await readRequiredQualityReview(db, currentIssue) : null;
+    const doneGate = currentIssue ? await readDoneGate(db, currentIssue) : null;
     // The configured review policy gates Done here exactly as in the finalizer.
     const reviewStage = currentIssue && !currentIssue.conversationAgentId
       ? completionReviewStageEntry(currentIssue, row.agentId) : { kind: "none" as const };
@@ -278,6 +280,7 @@ export async function reassessNativeStatusFromSource(
           hasPendingChildCompletion,
           executionReviewStageStarts: reviewStage.kind === "starts",
           requiredQualityReviewSatisfied: qualityReview?.satisfied,
+          acceptanceEvidenceSatisfied: doneGate?.satisfied,
           assessment: reassessment, terminalState: "succeeded", workspaceFinalizeStatus: "succeeded",
           governanceGate,
           completionClaimPolicyAccepted: contractRow.risk === "low" && contractRow.completionAuthority === "agent_claim_policy",
@@ -289,9 +292,9 @@ export async function reassessNativeStatusFromSource(
           facts: { ...facts, hasPendingChildCompletion },
           priorIssueStatus: row.issueStatus as NativeAuthoritativeIssueStatus, agentId: row.agentId,
         });
-    if (decision.statusAction === "done" && qualityReview?.satisfied === false) {
+    if (decision.statusAction === "done" && (qualityReview?.satisfied === false || doneGate?.satisfied === false)) {
       decision = resolveNativeFinalizerStatus({ assessment: reassessment, terminalState: "succeeded", workspaceFinalizeStatus: "succeeded",
-        requiredQualityReviewSatisfied: false, priorIssueStatus: row.issueStatus as NativeAuthoritativeIssueStatus, agentId: row.agentId });
+        requiredQualityReviewSatisfied: qualityReview?.satisfied, acceptanceEvidenceSatisfied: doneGate?.satisfied, priorIssueStatus: row.issueStatus as NativeAuthoritativeIssueStatus, agentId: row.agentId });
     }
     // New evidence from a reassigned-away run cannot close the new owner's task.
     // Ownership is checked first, as in the finalizer, so a stale run cannot

@@ -14,6 +14,7 @@ import { notifyUnsafeWorkspaceExportRunChange } from "../unsafe-workspace-export
 import { notifyUnsafeWorkspaceExportRecovery } from "../unsafe-workspace-export-notifications.js";
 import { notifyCancelledWorkspacePreservation } from "../cancelled-workspace-preservation-notifications.js";
 import { notifyInstructionCollection } from "../instruction-collection-notifications.js";
+import { readDoneGate } from "../done-gate.js";
 import { readRequiredQualityReview } from "../required-quality-review.js";
 import { NativeDeliverableEvidenceError, validateNativeDeliverableEvidence } from "./native-deliverable-feedback.js";
 import { persistValidFencedSchemaBlocksOnComment } from "./native-task-metadata.js";
@@ -1832,6 +1833,7 @@ export async function finalizeNativeRun(input: {
       monitorDeliverySettled,
       supersededMonitorWaitSettled,
       qualityReviewSettled,
+      doneGateSettled,
       executionStageApprovedSettled,
       hasQueuedChatRequestSettled,
     ] = await Promise.allSettled([
@@ -1920,6 +1922,7 @@ export async function finalizeNativeRun(input: {
         }, authoritativeIssue)
         : Promise.resolve(null),
       readRequiredQualityReview(input.db, authoritativeIssue),
+      readDoneGate(input.db, authoritativeIssue),
       executionStageApprovedByRun(input.db, run, authoritativeIssue),
       terminalState === "succeeded" && result.reportedWorkDisposition === "blocked"
         ? hasQueuedChatRequest(input.db, { companyId: run.companyId, issueId: authoritativeIssue.id, agentId: run.agentId })
@@ -1949,6 +1952,7 @@ export async function finalizeNativeRun(input: {
     const supersededMonitorWait = unwrapSettled(supersededMonitorWaitSettled);
     if (supersededMonitorWait && supersededMonitorWait.resultId !== resultRow.id) throw new NativeStatusRaceError();
     const qualityReview = unwrapSettled(qualityReviewSettled);
+    const doneGate = unwrapSettled(doneGateSettled);
     const executionStageApproved = unwrapSettled(executionStageApprovedSettled);
     const queuedChatRequest = unwrapSettled(hasQueuedChatRequestSettled);
     const reviewStage = isConversation(authoritativeIssue) || reviewContext
@@ -2015,6 +2019,7 @@ export async function finalizeNativeRun(input: {
     const publishedExternalReview = unwrapSettled(publishedExternalReviewSettled);
     const statusInput: Parameters<typeof resolveNativeFinalizerStatus>[0] = {
       requiredQualityReviewSatisfied: qualityReview.satisfied,
+      acceptanceEvidenceSatisfied: doneGate.satisfied,
       executionStageApprovedByRun: executionStageApproved,
       executionReviewStageStarts: reviewStage.kind === "starts",
       retiredCaseHandoffContinuation: hasRetiredCaseHandoffContinuation(result) && ownsProviderFailureDecision,

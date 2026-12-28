@@ -79,6 +79,11 @@ describe("native status authority", () => {
     expect(arbitrate({ requiredQualityReviewSatisfied: false, governanceGate: { kind: "interaction", id: "quality" } }))
       .toMatchObject({ toStatus: "in_review", reasonCode: "governed_gate_pending" });
   });
+  it("cannot complete a task whose acceptance criteria have no observed evidence", () => {
+    expect(arbitrate({ completionClaimPolicyAccepted: true, acceptanceEvidenceSatisfied: false }))
+      .toMatchObject({ toStatus: "in_progress", reasonCode: "acceptance_evidence_required" });
+    expect(arbitrate({ acceptanceEvidenceSatisfied: true })).toMatchObject({ toStatus: "done" });
+  });
   it("waits on a published external review without creating human attention", () => {
     const wait = assessment({ reportedDisposition: "yielded",
       continuation: { kind: "response_wake", summary: "Wait for the PR update", idempotencyKey: "pr-wait" } });

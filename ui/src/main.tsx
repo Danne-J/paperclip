@@ -18,6 +18,7 @@ import { PanelProvider } from "./context/PanelContext";
 import { SidebarProvider } from "./context/SidebarContext";
 import { DialogProvider } from "./context/DialogContext";
 import { TaskCancellationProvider } from "./context/TaskCancellationContext";
+import { UnverifiedCloseProvider } from "./context/UnverifiedCloseContext";
 import { EditorAutocompleteProvider } from "./context/EditorAutocompleteContext";
 import { applyLiveEventFreeQueryDefaults } from "./lib/live-reconcile";
 import { applyRootShellQueryDefaults } from "./lib/root-shell-query-defaults";
@@ -167,7 +168,9 @@ getOrCreatePaperclipReactRoot(window, rootElement).render(
                             <PluginLauncherProvider>
                               <DialogProvider>
                                 <TaskCancellationProvider>
+                                <UnverifiedCloseProvider>
                                 <DesignSandboxProvider><CompanyVoiceCalls><CompanyLinkPreviews><App /></CompanyLinkPreviews></CompanyVoiceCalls></DesignSandboxProvider>
+                                </UnverifiedCloseProvider>
                                 </TaskCancellationProvider>
                               </DialogProvider>
                             </PluginLauncherProvider>

@@ -10,6 +10,7 @@ import { createConnectivityStore, ConnectivityProvider, type ConnectivityStore }
 import { createAppQueryClient } from "@/lib/query-client";
 import { queryKeys } from "@/lib/queryKeys";
 import { TaskCancellationProvider } from "@/context/TaskCancellationContext";
+import { UnverifiedCloseProvider } from "@/context/UnverifiedCloseContext";
 import {
   isReplayableIssueUpdate,
   mapIssuesInQueryData,
@@ -161,7 +162,7 @@ describe("useUpdateIssueMutation", () => {
       root.render(
         <QueryClientProvider client={queryClient}>
           <ConnectivityProvider store={store}>
-            <TaskCancellationProvider><Harness /></TaskCancellationProvider>
+            <TaskCancellationProvider><UnverifiedCloseProvider><Harness /></UnverifiedCloseProvider></TaskCancellationProvider>
           </ConnectivityProvider>
         </QueryClientProvider>,
       );
@@ -326,6 +327,44 @@ describe("useUpdateIssueMutation", () => {
     await act(async () => button!.click());
     await act(async () => {});
   };
+
+  const refusedDone = () => new ApiError("Evidence is missing", 422, {
+    error: "Evidence is missing",
+    details: { code: "acceptance_evidence_required", missing: [{ criterion: 1, text: "An unknown key is refused", problems: ["missing"] }] },
+  });
+
+  it("asks for a reason when done lacks evidence and resends with it", async () => {
+    mockUpdate.mockRejectedValueOnce(refusedDone()).mockResolvedValue({ ...issue({ status: "done" }), changes: {} });
+    render();
+    await act(async () => current.mutate({ id: "PAP-1", data: { status: "done" } }));
+    await act(async () => {});
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("An unknown key is refused");
+    const submit = Array.from(dialog.querySelectorAll("button")).find((button) => button.textContent === "Close as not verified")!;
+    expect(submit.disabled).toBe(true);
+    const textarea = dialog.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "The demo host is retired");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await choose("Close as not verified");
+    expect(mockUpdate.mock.calls.map((call) => call[1])).toEqual([
+      { status: "done" },
+      { status: "done", unverifiedCloseReason: "The demo host is retired" },
+    ]);
+    expect(mockPushToast).not.toHaveBeenCalled();
+  });
+
+  it("keeps the task open and shows the refusal when the person declines", async () => {
+    mockUpdate.mockRejectedValue(refusedDone());
+    render();
+    await act(async () => current.mutate({ id: "PAP-1", data: { status: "done" } }));
+    await act(async () => {});
+    await choose("Keep open");
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(statusIn(queryKeys.issues.detail("PAP-1"))).toBe("todo");
+    expect(mockPushToast).toHaveBeenCalledWith(expect.objectContaining({ body: "Evidence is missing", tone: "error" }));
+  });
 
   it("lists active subtask titles and status icons without IDs or links before cancellation", async () => {
     const children = (["backlog", "todo", "in_progress", "in_review", "blocked"] as const)

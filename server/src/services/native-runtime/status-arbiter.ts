@@ -225,6 +225,8 @@ export function arbitrateNativeStatus(input: {
   completionClaimPolicyAccepted?: boolean;
   /** Canonical exact-output human verdicts, only for an explicitly opted-in requirement. */
   requiredQualityReviewSatisfied?: boolean;
+  /** False when the done gate is on and an acceptance criterion has no observed evidence. */
+  acceptanceEvidenceSatisfied?: boolean;
   allowIncompleteContinuation?: boolean;
   /**
    * True when the issue already has a durable unresolved dependency edge.
@@ -573,6 +575,15 @@ export function arbitrateNativeStatus(input: {
       reasonCode: "required_quality_review_incomplete", unblockDescriptor: null,
       effects: [{ kind: "release_checkout" }, { kind: "record_recovery", cause: "required_quality_review_incomplete",
         nextAction: "Request or resume the task's required quality review for exact output versions; do not repeat completed work or create a generic completion approval.", agentId: input.agentId }],
+    };
+  }
+  if (input.acceptanceEvidenceSatisfied === false && input.assessment.reportedDisposition === "done") {
+    return {
+      policyVersion: NATIVE_STATUS_ARBITER_POLICY_VERSION,
+      statusAction: "in_progress", toStatus: "in_progress",
+      reasonCode: "acceptance_evidence_required", unblockDescriptor: null,
+      effects: [{ kind: "release_checkout" }, { kind: "record_recovery", cause: "acceptance_evidence_required",
+        nextAction: "Record observed evidence for each acceptance criterion in the task's evidence document, or report the task as blocked or needing review. Do not repeat completed work.", agentId: input.agentId }],
     };
   }
   const evidenceComplete =
