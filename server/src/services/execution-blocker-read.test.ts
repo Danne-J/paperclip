@@ -132,7 +132,9 @@ describe.skipIf(!support.supported)("execution blocker PostgreSQL read projectio
         replay: "blocked", actionOutcome: "unknown" } } }).where(eq(issueRecoveryActions.sourceIssueId, f.issueId)).returning();
     const blocker = await getExecutionBlocker(db, f.companyId, f.issueId);
     expect(blocker).toMatchObject({ recoveryActionId: action.id, runId: f.run.id, requiresBoardReconciliation: true });
-    expect(blocker!.nextAction).toContain(settledNoReplayHoldRemedy(action.id));
+    expect(blocker!.nextAction).toContain(settledNoReplayHoldRemedy({ issueId: f.issueId, recoveryActionId: action.id, runId: f.run.id }));
+    for (const required of [`actionId "${action.id}"`, `runId "${f.run.id}"`, 'outcome "restored"', 'sourceIssueStatus "todo"',
+      "providerStopped true", "actionOutcome", "outcomeEvidence"]) expect(blocker!.nextAction).toContain(required);
   });
 
   it("does not hold a resolved action that carries no blocked-replay receipt", async () => {

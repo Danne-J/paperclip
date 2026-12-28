@@ -1,5 +1,5 @@
 import { describeError } from "../api/errors";
-import type { IssueRelationIssueSummary, TaskInterruptionPresentation } from "@paperclipai/shared";
+import type { ExecutionBlocker, IssueRelationIssueSummary, TaskInterruptionPresentation } from "@paperclipai/shared";
 import { AlertCircle } from "lucide-react";
 import { Link } from "@/lib/router";
 import { createIssueDetailPath } from "../lib/issueDetailBreadcrumb";
@@ -34,6 +34,20 @@ const blockerAction: Record<string, string> = {
   cancelled: "Cancelled: remove or replace it",
   done: "Saving its files",
 };
+
+/** A resolved recovery action that still holds the task has no recovery card, so show its release here. */
+export function ResolvedHoldNotice({ blocker, className }: { blocker: ExecutionBlocker | null | undefined; className?: string }) {
+  if (!blocker?.requiresBoardReconciliation) return null;
+  return (
+    <div role="status" aria-label="Task hold" className={cn("flex items-start gap-3 rounded-lg bg-destructive/10 p-4 text-sm text-foreground", className)}>
+      <AlertCircle className="size-5 shrink-0 text-destructive" aria-hidden="true" />
+      <div className="min-w-0 flex-1 break-words">
+        <p className="font-medium">This task is still on hold.</p>
+        <p>{blocker.nextAction}</p>
+      </div>
+    </div>
+  );
+}
 
 /** One ordinary interruption surface. Technical records remain in diagnostics. */
 export function ExecutionBlockerNotice({ presentation, canRetry, onRetry, optimistic, takingLonger, error, className, issueId, companyId, agentName, projectName, blockers, hideQuestionReminder }: {
