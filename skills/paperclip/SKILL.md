@@ -150,6 +150,8 @@ Read enough ancestor/comment context to understand _why_ the task exists and wha
 
 Tasks and comments may also include `kvLabels` (key-value metadata), `channelPath` (when filed in an accessible channel), `schemaBlocks` (validated `<name>@<version>` JSON blocks), and `resultSchemaRef` (a required completion schema). For atomic compare-and-swap label updates, use `PATCH /api/issues/{issueId}/kv-labels` (`{ "set": { "k": "v" }, "unset": ["old"], "if": { "k": null } }`).
 
+**Submitting work that needs approval.** While an `approval` stage is open, submit with `{ "status": "in_review", "comment": "…" }`. A `done` from anyone but the stage's active approver returns `409` (`approval_stage_open`) and saves nothing. A second refusal blocks the task and hands it to a person; if the response says `parked: true`, stop working on it.
+
 **Execution-policy review/approval wakes.** If the issue is `in_review` with `executionState`, inspect `currentStageType`, `currentParticipant`, `returnAssignee`, and `lastDecisionOutcome`.
 
 If `currentParticipant` matches you, submit your decision via the normal update route — there is no separate execution-decision endpoint:

@@ -452,7 +452,7 @@ function resolveMaxReviewRounds(policy: IssueExecutionPolicy | null): number {
  * changes-requested rounds. Without one the loop keeps handing back to the
  * return assignee (pre-existing behavior) rather than stalling the stage.
  */
-function reviewEscalationUserId(issue: IssueLike): string | null {
+export function reviewEscalationUserId(issue: IssueLike): string | null {
   const responsible = issue.responsibleUserId?.trim();
   if (responsible) return responsible;
   const creator = issue.createdByUserId?.trim();
@@ -671,6 +671,21 @@ function canAutoSkipPendingStage(input: {
   }
   return input.stage.participants.length > 0 &&
     input.stage.participants.every((participant) => principalsEqual(participant, input.returnAssignee));
+}
+
+/** The approval stage that stops `actor` from completing the task, or null when `actor` may request `done`. */
+export function approvalStageBlockingDone(input: {
+  policy: IssueExecutionPolicy | null;
+  executionState: unknown;
+  actor: ActorLike;
+}): IssueExecutionStage | null {
+  const state = parseIssueExecutionState(input.executionState);
+  const completed = new Set(state?.completedStageIds ?? []);
+  const open = input.policy?.stages.find((stage) => stage.type === "approval" && !completed.has(stage.id));
+  if (!open || state?.status === COMPLETED_STATUS) return null;
+  // The active participant's `done` is a decision on the stage, not a completion request.
+  if (state?.status === PENDING_STATUS && principalsEqual(state.currentParticipant, actorPrincipal(input.actor))) return null;
+  return open;
 }
 
 export function assertExpectedExecutionStageMatch(input: {
