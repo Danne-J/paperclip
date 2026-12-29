@@ -2296,9 +2296,10 @@ controller running directly in a Linux host's initial PID namespace saves its
 machine identity (hostname and machine id) and kernel boot id in
 `controller_process.kernel`. A run or legacy controller record from an earlier
 boot of the same machine is gone (`host_rebooted`), without probing its PID.
-Containers, other platforms and records saved without this identity record no
-such proof and keep the rule above. Cloned hosts must not share both a hostname
-and a machine id.
+Containers with their own PID namespace, other platforms, ephemeral
+(multi-host) servers and records saved without this identity record no such
+proof and keep the rule above. A container that shares the host's PID namespace
+is not detected. Cloned hosts must not share both a hostname and a machine id.
 
 Rows saved before those columns existed have no recorded host. The legacy
 compatibility helper and run-process sweep retain one-release single-host local

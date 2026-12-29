@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   currentProcessStartedAtMs,
+  currentControllerProcessStamp,
+  currentKernelIdentity,
   processExists,
   readControllerProcess,
   readKernelIdentity,
@@ -536,6 +538,12 @@ describe("host reboot proof", () => {
     platform: "linux", pidNamespace: () => "pid:[4026531836]", hostname: () => "host-a",
     file: (path: string) => path === "/etc/machine-id" ? `${"a".repeat(32)}\n` : "kernel-1\n",
     ...overrides,
+  });
+
+  it("records no kernel identity on an ephemeral server", () => {
+    vi.stubEnv("PAPERCLIP_EPHEMERAL_SERVER", "true");
+    expect(currentKernelIdentity()).toBeNull();
+    expect(currentControllerProcessStamp()).not.toHaveProperty("kernel");
   });
 
   it("names the machine apart from its boot", () => {

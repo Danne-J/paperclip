@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readlinkSync } from "node:fs";
 import { hostname } from "node:os";
 import { databaseClientOptionsFromEnv, databaseConnectionBudget, type DatabaseClientOptions } from "@paperclipai/db";
+import { ephemeralServerEnabled } from "./ephemeral-server-mode.js";
 import { readProcessStartedAt } from "./hot-restart.js";
 import { currentWorkspaceWorker, type WorkspaceWorker } from "./native-runtime/native-workspace-platform-proof.js";
 
@@ -26,9 +27,9 @@ const INITIAL_PID_NAMESPACE = "pid:[4026531836]";
 
 /**
  * Null unless this process runs directly in a Linux host's initial PID
- * namespace. A container is excluded: an image can bake in the machine id and
- * a scheduler can reuse the hostname on another host, so a new boot id there
- * does not prove that the old host rebooted.
+ * namespace. That excludes a container with its own PID namespace, where an
+ * image can bake in the machine id and a scheduler can reuse the hostname. A
+ * container sharing the host's PID namespace is not detected.
  */
 export function readKernelIdentity(read = {
   platform: process.platform as string,
@@ -61,7 +62,8 @@ function deploymentField(): { deployment?: ControllerDeployment } {
 }
 
 function kernelField(): { kernel?: KernelIdentity } {
-  return kernelIdentity ? { kernel: kernelIdentity } : {};
+  const kernel = currentKernelIdentity();
+  return kernel ? { kernel } : {};
 }
 
 function readKernelRecord(value: unknown): KernelIdentity | null {
@@ -129,8 +131,10 @@ function processSpaceHash(): string {
 const hostHash = processSpaceHash();
 const kernelIdentity = readKernelIdentity();
 
+/** Null on an ephemeral (multi-host) server: hosts cloned from one image can
+ * share a hostname and machine id, so a new boot id there proves nothing. */
 export function currentKernelIdentity(): KernelIdentity | null {
-  return kernelIdentity;
+  return ephemeralServerEnabled() ? null : kernelIdentity;
 }
 
 /** OS-observed start time of any PID (epoch ms), or null when it cannot be read. */
