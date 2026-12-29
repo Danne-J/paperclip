@@ -2,6 +2,7 @@ import { hostname } from "node:os";
 import {
   currentControllerBootId,
   currentControllerDeployment,
+  currentKernelIdentity,
   currentControllerProcessStamp,
   currentProcessSpaceHash,
   observedProcessStartedAt,
@@ -9,6 +10,7 @@ import {
   processStartsDefinitelyDiffer,
   PROCESS_START_PRECISION_MS,
   UNKNOWN_PROCESS_SPACE,
+  type KernelIdentity,
 } from "./controller-process-identity.js";
 import type { WorkspaceWorker } from "./native-runtime/native-workspace-platform-proof.js";
 import { ephemeralServerEnabled } from "./ephemeral-server-mode.js";
@@ -38,6 +40,8 @@ export type LocalOwnerStamp = {
   host: string | null;
   /** Hash of host, kernel boot and PID namespace (`currentProcessSpaceHash`). */
   processSpace: string | null;
+  /** The machine and kernel boot the owner ran on, when it could record them. */
+  kernel?: KernelIdentity | null;
   bootId: string | null;
   pid: number | null;
   processStartedAt: string | null;
@@ -105,6 +109,8 @@ export type OwnerProofReason =
   | "generation_superseded"
   | "provider_stopped"
   | "deployment_replaced"
+  /** The same machine has booted again, which ended every process on it. */
+  | "host_rebooted"
   | "operator_attested"
   /** The owner's server boot stopped cleanly, or a newer boot fenced it after its lease expired. */
   | "controller_stopped"
@@ -150,6 +156,7 @@ export type ProcessProbe = {
   bootId: string;
   host: string;
   processSpace: string;
+  kernel?: KernelIdentity | null;
   pidExists(pid: number): boolean;
   processGroupExists(processGroupId: number): boolean;
   readStartedAt(pid: number): Promise<Date | null>;
@@ -194,6 +201,7 @@ export function currentProcessProbe(): ProcessProbe {
     bootId: currentControllerBootId(),
     host: hostname(),
     processSpace: currentProcessSpaceHash(),
+    kernel: currentKernelIdentity(),
     pidExists: processExists,
     processGroupExists,
     controllerInstance: async function (this: ProcessProbe, bootId, touchedAt) {
@@ -235,7 +243,8 @@ const validPid = (pid: number | null | undefined): pid is number =>
  *
  * Local rules (one prover for every kind):
  * - this process's boot id is alive;
- * - the stamp must name this PID space (host, kernel boot, PID namespace); a
+ * - a stamp from an earlier kernel boot of this machine is gone;
+ * - otherwise the stamp must name this PID space (host, kernel boot, PID namespace); a
  *   different host or namespace is never proof;
  * - the PID must be dead, or reused: a live PID that started at least 1 s
  *   after the stamp (`ps lstart` has 1 s precision). An earlier start is
@@ -314,6 +323,8 @@ async function proveLocalProcessGone(stamp: LocalOwnerStamp, probe: ProcessProbe
   // orphaned child in it, before it started this one. Host and PID are moot.
   if (deploymentReplaced(stamp, probe.deployment)) return { verdict: "gone", reason: "deployment_replaced" };
   if (stamp.processSpace === OPERATOR_ATTESTED_PROCESS_SPACE) return { verdict: "gone", reason: "operator_attested" };
+  if (stamp.kernel && probe.kernel && stamp.kernel.machine === probe.kernel.machine
+    && stamp.kernel.bootId !== probe.kernel.bootId) return { verdict: "gone", reason: "host_rebooted" };
   // A row saved before its kind stored a PID space: one-release local
   // fallback on single-host servers; an ephemeral server cannot assume the
   // PID was recorded here, so a board operator decides.

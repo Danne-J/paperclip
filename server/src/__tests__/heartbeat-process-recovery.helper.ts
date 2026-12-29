@@ -192,6 +192,13 @@ const mockAdapterExecute = vi.hoisted(() =>
   })),
 );
 
+// Fixed, so the host-reboot tests do not depend on the machine that runs them.
+const testKernel = vi.hoisted(() => ({ machine: "this-machine", bootId: "current-kernel-boot" }));
+vi.mock("../services/controller-process-identity.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../services/controller-process-identity.js")>(),
+  currentKernelIdentity: () => testKernel,
+}));
+
 vi.mock("../telemetry.ts", () => ({
   getTelemetryClient: () => mockTelemetryClient,
 }));
@@ -3089,6 +3096,58 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
       .where(eq(agentWakeupRequests.id, wakeupRequestId))
       .then((rows) => rows[0] ?? null);
     expect(wakeup?.status).toBe("claimed");
+  });
+
+  /** A dispatched claude_local run whose server and child ran under `kernel`,
+   * with the agent's next run queued behind it. */
+  async function seedRunFromOtherProcessSpace(kernel: { machine: string; bootId: string }) {
+    const fixture = await seedRunFixture({ adapterType: "claude_local", agentStatus: "idle",
+      // Alive here, as a recorded PID number can be after a reboot.
+      processPid: process.pid });
+    const controllerBootId = randomUUID();
+    await db.update(heartbeatRuns).set({
+      runtimeMode: "legacy", executionStage: "dispatching", controllerBootId, processHostHash: "other-process-space",
+      controllerProcess: { bootId: controllerBootId, pid: 3, hostHash: "other-process-space",
+        processStartedAt: "2026-03-19T00:00:00.000Z", kernel },
+      controllerLeaseExpiresAt: sql`clock_timestamp() - interval '1 minute'`,
+    }).where(eq(heartbeatRuns.id, fixture.runId));
+    await db.update(agents).set({ runtimeConfig: { heartbeat: { maxConcurrentRuns: 1 } } })
+      .where(eq(agents.id, fixture.agentId));
+    const nextRunId = randomUUID(), nextWakeupId = randomUUID();
+    await db.insert(agentWakeupRequests).values({ id: nextWakeupId, companyId: fixture.companyId,
+      agentId: fixture.agentId, source: "assignment", triggerDetail: "system", reason: "issue_assigned",
+      payload: {}, status: "queued", runId: nextRunId });
+    await db.insert(heartbeatRuns).values({ id: nextRunId, companyId: fixture.companyId, agentId: fixture.agentId,
+      invocationSource: "assignment", triggerDetail: "system", status: "queued", wakeupRequestId: nextWakeupId,
+      contextSnapshot: {} });
+    return { ...fixture, nextRunId };
+  }
+
+  it("declares a run from before this host's current kernel boot gone and starts the agent's next run", async () => {
+    const { runId, nextRunId } = await seedRunFromOtherProcessSpace({ machine: testKernel.machine, bootId: "previous-kernel-boot" });
+    const heartbeat = heartbeatService(db);
+    await heartbeat.resumeQueuedRuns();
+    expect((await heartbeat.getRun(nextRunId))?.status).toBe("queued");
+
+    await heartbeat.reapOrphanedRuns();
+
+    expect(await heartbeat.getRun(runId)).toMatchObject({ status: "failed", errorCode: "process_lost" });
+    await heartbeat.resumeQueuedRuns();
+    expect((await waitForRunToSettle(heartbeat, nextRunId, 15_000))?.status).toBe("succeeded");
+  }, 30_000);
+
+  it.each([
+    { name: "another host", kernel: { machine: "another-machine", bootId: "another-kernel-boot" } },
+    { name: "another PID namespace during this boot", kernel: testKernel },
+  ])("never releases a run from $name", async ({ kernel }) => {
+    const { runId, nextRunId } = await seedRunFromOtherProcessSpace({ ...kernel });
+    const heartbeat = heartbeatService(db);
+
+    await heartbeat.reapOrphanedRuns();
+    await heartbeat.resumeQueuedRuns();
+
+    expect(await heartbeat.getRun(runId)).toMatchObject({ status: "running", errorCode: "process_detached" });
+    expect((await heartbeat.getRun(nextRunId))?.status).toBe("queued");
   });
 
   it.each(["running", "failed"] as const)("holds a remote %s native PID despite a colliding live host child", async status => {

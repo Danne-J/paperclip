@@ -1,4 +1,5 @@
 import type { heartbeatRuns, nativeRunFinalizations } from "@paperclipai/db";
+import { readControllerProcess } from "../controller-process-identity.js";
 import type { LocalOwnerStamp } from "../owner-proof.js";
 
 /**
@@ -28,16 +29,24 @@ export function nativeControllerOwnerStamp(row: ControllerRow, scope: string): L
 
 type RunProcessRow = Pick<typeof heartbeatRuns.$inferSelect, "processPid" | "processGroupId" | "processStartedAt"> & {
   processHostHash?: string | null;
+  controllerProcess?: unknown;
 };
 
 /** heartbeat_runs records the adapter child's PID, group, start time and,
  * since #19871, its PID space (`process_host_hash`, or "remote" for a sandbox
  * PID, which a local probe never judges). With `legacyFallback`, a row saved
  * before that column keeps the one-release local proof; without it, such a row
- * is unprovable. */
+ * is unprovable.
+ *
+ * The run's controller spawned the child, so its kernel identity is the
+ * child's too, as long as both rows name one PID space. A remote child never
+ * does. */
 export function runProcessOwnerStamp(row: RunProcessRow, scope: string,
   options: { legacyFallback?: boolean } = {}): LocalOwnerStamp {
+  const controller = readControllerProcess(row.controllerProcess);
+  const kernel = controller && controller.hostHash === row.processHostHash ? controller.kernel : undefined;
   return {
+    ...(kernel ? { kernel } : {}),
     kind: "local", scope, generation: null, host: null, processSpace: row.processHostHash ?? null,
     ...(options.legacyFallback ? { processSpaceUnrecorded: row.processHostHash == null } : {}),
     bootId: null, pid: row.processPid, processStartedAt: row.processStartedAt?.toISOString() ?? null,

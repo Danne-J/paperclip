@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { currentProcessStartedAtMs, processExists, resetCurrentProcessStartedAtForTests } from "./controller-process-identity.js";
+import {
+  currentProcessStartedAtMs,
+  processExists,
+  readControllerProcess,
+  readKernelIdentity,
+  resetCurrentProcessStartedAtForTests,
+} from "./controller-process-identity.js";
+import { runProcessOwnerStamp } from "./native-runtime/native-owner-stamps.js";
 import * as hotRestart from "./hot-restart.js";
 import {
   currentLocalOwnerStamp,
@@ -490,5 +497,61 @@ describe("proveOwnerGone: remote owners (fenced handoff)", () => {
   it("treats a remote stamp without a fence token as unprovable", async () => {
     expect(await proveOwnerGone(remote({ fenceToken: null }), { currentFenceToken: null, currentGeneration: null, leaseExpiresAt: null }, now))
       .toEqual({ verdict: "unprovable", reason: "missing_identity" });
+  });
+});
+
+describe("host reboot proof", () => {
+  const kernel = { machine: "machine-a", bootId: "kernel-2" };
+  const before = { machine: "machine-a", bootId: "kernel-1" };
+
+  it("proves an owner from an earlier boot of this machine gone without probing its PID", async () => {
+    const pidExists = vi.fn(() => true);
+    expect(await proveOwnerGone(stamp({ host: null, processSpace: "space-before", kernel: before }),
+      probe({ kernel, pidExists }))).toEqual({ verdict: "gone", reason: "host_rebooted" });
+    expect(pidExists).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["another machine", { machine: "machine-b", bootId: "kernel-1" }, kernel],
+    ["another PID namespace of this boot", kernel, kernel],
+    ["an owner that recorded no kernel identity", null, kernel],
+    ["a server without a kernel identity", before, null],
+  ])("never releases %s", async (_name, recorded, current) => {
+    expect(await proveOwnerGone(stamp({ host: null, processSpace: "space-other", kernel: recorded }),
+      probe({ kernel: current }))).toEqual({ verdict: "unprovable", reason: "different_process_space" });
+  });
+
+  it.each([
+    ["the child's own space", "space-before", before],
+    ["a remote child", "remote", undefined],
+    ["a child of another controller", "space-elsewhere", undefined],
+  ])("takes a run child's kernel identity from its controller only for %s", (_name, processHostHash, expected) => {
+    const controllerProcess = { bootId: "boot", pid: 3, hostHash: "space-before", processStartedAt: null, kernel: before };
+    expect(readControllerProcess(controllerProcess)?.kernel).toEqual(before);
+    expect(runProcessOwnerStamp({ processPid: 4242, processGroupId: null, processStartedAt: null, processHostHash,
+      controllerProcess }, "test").kernel).toEqual(expected);
+  });
+
+  const host = (overrides: Partial<NonNullable<Parameters<typeof readKernelIdentity>[0]>> = {}) => ({
+    platform: "linux", pidNamespace: () => "pid:[4026531836]", hostname: () => "host-a",
+    file: (path: string) => path === "/etc/machine-id" ? `${"a".repeat(32)}\n` : "kernel-1\n",
+    ...overrides,
+  });
+
+  it("names the machine apart from its boot", () => {
+    const first = readKernelIdentity(host())!;
+    const rebooted = readKernelIdentity(host({
+      file: path => path === "/etc/machine-id" ? "a".repeat(32) : "kernel-2" }))!;
+    expect(rebooted).toEqual({ machine: first.machine, bootId: "kernel-2" });
+    expect(readKernelIdentity(host({ hostname: () => "host-b" }))!.machine).not.toBe(first.machine);
+  });
+
+  it.each([
+    ["a container", { pidNamespace: () => "pid:[4026532999]" }],
+    ["another platform", { platform: "darwin" }],
+    ["an empty machine id", { file: (path: string) => path === "/etc/machine-id" ? "" : "kernel-1" }],
+    ["an unreadable machine id", { file: () => { throw new Error("ENOENT"); } }],
+  ])("records no kernel identity for %s", (_name, overrides) => {
+    expect(readKernelIdentity(host(overrides))).toBeNull();
   });
 });
