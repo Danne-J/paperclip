@@ -17069,7 +17069,11 @@ export function issueRoutes(
         }
       }
 
-      if (nextAssigneeAgentId && nextAssigneeUserId) throw unprocessable("Issue can only have one assignee");
+      const writesAssignee =
+        updateFields.assigneeAgentId !== undefined || updateFields.assigneeUserId !== undefined;
+      if (writesAssignee && nextAssigneeAgentId && nextAssigneeUserId) {
+        throw unprocessable("Issue can only have one assignee");
+      }
 
       if (
         svc.assertReassignmentStorageCompatible &&
