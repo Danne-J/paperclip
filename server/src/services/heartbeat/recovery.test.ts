@@ -1137,7 +1137,8 @@ describePostgres("heartbeat recovery module ownership", () => {
       const controller = currentControllerProcessStamp();
       expect((await fenceState(f.lease.id) as unknown as { controller: unknown }).controller)
         .toEqual({ bootId: controller.bootId, pid: process.pid, hostHash: controller.hostHash,
-          processStartedAt: controller.processStartedAt });
+          processStartedAt: controller.processStartedAt,
+          ...(controller.kernel ? { kernel: controller.kernel } : {}) });
     } finally { await deleteShutdownSource(f); }
   });
 

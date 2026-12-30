@@ -2291,6 +2291,16 @@ controller rows store `controller_host_hash` and run processes store
 never proves that a process on another host, in another PID namespace, or in a
 sandbox is gone; such a record keeps its lease, fence or staleness TTL.
 
+One cross-space case is proof: a reboot ends every process on a machine. A
+controller running directly in a Linux host's initial PID namespace saves its
+machine identity (hostname and machine id) and kernel boot id in
+`controller_process.kernel`. A run or legacy controller record from an earlier
+boot of the same machine is gone (`host_rebooted`), without probing its PID.
+Containers with their own PID namespace, other platforms, ephemeral
+(multi-host) servers and records saved without this identity record no such
+proof and keep the rule above. A container that shares the host's PID namespace
+is not detected. Cloned hosts must not share both a hostname and a machine id.
+
 Rows saved before those columns existed have no recorded host. The legacy
 compatibility helper and run-process sweep retain one-release single-host local
 proof where their existing owners permit it. Each use

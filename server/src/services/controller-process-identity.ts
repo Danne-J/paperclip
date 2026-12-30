@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readlinkSync } from "node:fs";
 import { hostname } from "node:os";
 import { databaseClientOptionsFromEnv, databaseConnectionBudget, type DatabaseClientOptions } from "@paperclipai/db";
+import { ephemeralServerEnabled } from "./ephemeral-server-mode.js";
 import { readProcessStartedAt } from "./hot-restart.js";
 import { currentWorkspaceWorker, type WorkspaceWorker } from "./native-runtime/native-workspace-platform-proof.js";
 
@@ -14,7 +15,39 @@ import { currentWorkspaceWorker, type WorkspaceWorker } from "./native-runtime/n
 export type ControllerDeployment = { worker: WorkspaceWorker; exclusiveVolume: boolean; volumeId: string | null };
 export type ControllerProcess = {
   bootId: string; pid: number; hostHash: string; processStartedAt: string | null; deployment?: ControllerDeployment;
+  kernel?: KernelIdentity;
 };
+
+/** One physical or virtual machine and one kernel boot of it, kept apart so a
+ * reboot of the same machine can be told from another host. */
+export type KernelIdentity = { machine: string; bootId: string };
+
+// The kernel's fixed inode for the host's initial PID namespace (PROC_PID_INIT_INO).
+const INITIAL_PID_NAMESPACE = "pid:[4026531836]";
+
+/**
+ * Null unless this process runs directly in a Linux host's initial PID
+ * namespace. That excludes a container with its own PID namespace, where an
+ * image can bake in the machine id and a scheduler can reuse the hostname. A
+ * container sharing the host's PID namespace is not detected.
+ */
+export function readKernelIdentity(read = {
+  platform: process.platform as string,
+  pidNamespace: () => readlinkSync("/proc/self/ns/pid"),
+  file: (path: string) => readFileSync(path, "utf8"),
+  hostname,
+}): KernelIdentity | null {
+  try {
+    if (read.platform !== "linux" || read.pidNamespace() !== INITIAL_PID_NAMESPACE) return null;
+    const machineId = read.file("/etc/machine-id").trim();
+    const bootId = read.file("/proc/sys/kernel/random/boot_id").trim();
+    if (!/^[0-9a-f]{32}$/.test(machineId) || !bootId) return null;
+    const machine = createHash("sha256").update(`${read.hostname()}\0${machineId}`).digest("hex").slice(0, 32);
+    return { machine, bootId };
+  } catch {
+    return null;
+  }
+}
 
 export function currentControllerDeployment(env: NodeJS.ProcessEnv = process.env): ControllerDeployment | null {
   const worker = currentWorkspaceWorker(env);
@@ -26,6 +59,17 @@ export function currentControllerDeployment(env: NodeJS.ProcessEnv = process.env
 function deploymentField(): { deployment?: ControllerDeployment } {
   const deployment = currentControllerDeployment();
   return deployment ? { deployment } : {};
+}
+
+function kernelField(): { kernel?: KernelIdentity } {
+  const kernel = currentKernelIdentity();
+  return kernel ? { kernel } : {};
+}
+
+function readKernelRecord(value: unknown): KernelIdentity | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { machine, bootId } = value as Record<string, unknown>;
+  return typeof machine === "string" && machine && typeof bootId === "string" && bootId ? { machine, bootId } : null;
 }
 
 function readDeployment(value: unknown): ControllerDeployment | null {
@@ -85,6 +129,13 @@ function processSpaceHash(): string {
 }
 
 const hostHash = processSpaceHash();
+const kernelIdentity = readKernelIdentity();
+
+/** Null on an ephemeral (multi-host) server: hosts cloned from one image can
+ * share a hostname and machine id, so a new boot id there proves nothing. */
+export function currentKernelIdentity(): KernelIdentity | null {
+  return ephemeralServerEnabled() ? null : kernelIdentity;
+}
 
 /** OS-observed start time of any PID (epoch ms), or null when it cannot be read. */
 export async function observedProcessStartedAt(pid: number): Promise<number | null> {
@@ -185,7 +236,7 @@ export async function currentControllerProcess(): Promise<ControllerProcess> {
   const iso = startedAt === null ? null : new Date(startedAt).toISOString();
   resolvedProcessStartedAt = iso;
   notifyStamp();
-  return { bootId, pid: process.pid, hostHash, processStartedAt: iso, ...deploymentField() };
+  return { bootId, pid: process.pid, hostHash, processStartedAt: iso, ...deploymentField(), ...kernelField() };
 }
 
 /**
@@ -195,7 +246,8 @@ export async function currentControllerProcess(): Promise<ControllerProcess> {
  * a live PID then stays ambiguous, which fails closed.
  */
 export function readCurrentControllerProcessStamp(): ControllerProcess {
-  return { bootId, pid: process.pid, hostHash, processStartedAt: resolvedProcessStartedAt, ...deploymentField() };
+  return { bootId, pid: process.pid, hostHash, processStartedAt: resolvedProcessStartedAt, ...deploymentField(),
+    ...kernelField() };
 }
 
 export function currentControllerProcessStamp(): ControllerProcess {
@@ -209,9 +261,10 @@ export function readControllerProcess(value: unknown): ControllerProcess | null 
   if (typeof record.bootId !== "string" || typeof record.hostHash !== "string" ||
       typeof record.pid !== "number" || !Number.isInteger(record.pid) || record.pid <= 0) return null;
   const deployment = readDeployment(record.deployment);
+  const kernel = readKernelRecord(record.kernel);
   return { bootId: record.bootId, pid: record.pid, hostHash: record.hostHash,
     processStartedAt: typeof record.processStartedAt === "string" ? record.processStartedAt : null,
-    ...(deployment ? { deployment } : {}) };
+    ...(deployment ? { deployment } : {}), ...(kernel ? { kernel } : {}) };
 }
 
 /**
