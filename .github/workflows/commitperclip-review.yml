@@ -36,14 +36,11 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Generate commitperclip token
+      - name: Resolve commitperclip token
         id: token
-        run: |
-          TOKEN=$(node .github/scripts/get-bot-token.mjs)
-          echo "::add-mask::$TOKEN"
-          echo "value=$TOKEN" >> $GITHUB_OUTPUT
+        run: echo "value=$GH_TOKEN" >> "$GITHUB_OUTPUT"
         env:
-          COMMITPERCLIP_KEY: ${{ secrets.COMMITPERCLIP_KEY }}
+          GH_TOKEN: ${{ secrets.COMMITPERCLIP_TOKEN }}
 
       - name: Run quality gates
         id: quality
