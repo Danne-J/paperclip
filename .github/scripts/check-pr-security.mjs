@@ -372,15 +372,35 @@ async function main() {
     ...scanSensitivePaths(files),
   ];
 
+  // Check runs can only be created by a GitHub App installation token. On a
+  // plain token this 403s ("You must authenticate via a GitHub App."), which
+  // used to fail the whole gate even when there was nothing to report.
+  const publishCheck = async (failing) => {
+    try {
+      await postSecurityCheckRun(ghFetch, GH_TOKEN, GH_REPO, pr.head.sha, failing);
+      return true;
+    } catch (e) {
+      console.warn(`[security] check run not published: ${String(e.message).split('\n')[0]}`);
+      return false;
+    }
+  };
+
   if (allFlags.length > 0) {
     console.error(`[security] ${allFlags.length} flag(s) detected — creating draft advisory and pending check run`);
-    await Promise.all([
-      syncDraftAdvisory(ghFetch, GH_TOKEN, GH_REPO, prNumber, pr.title, allFlags),
-      postSecurityCheckRun(ghFetch, GH_TOKEN, GH_REPO, pr.head.sha, true),
-    ]);
+    const published = await publishCheck(true);
+    try {
+      await syncDraftAdvisory(ghFetch, GH_TOKEN, GH_REPO, prNumber, pr.title, allFlags);
+    } catch (e) {
+      console.warn(`[security] draft advisory not created: ${String(e.message).split('\n')[0]}`);
+    }
+    // Without a check run the flags would be invisible, so fail the job instead.
+    if (!published) {
+      clearTimeout(watchdog);
+      process.exit(1);
+    }
   } else {
     console.log('[security] all clear');
-    await postSecurityCheckRun(ghFetch, GH_TOKEN, GH_REPO, pr.head.sha, false);
+    await publishCheck(false);
   }
 
   // Always exit 0 — security flags are silent, never block the PR publicly
