@@ -48,7 +48,7 @@ import { caseHandoffService } from "../services/case-handoffs.js";
 import { instanceSettingsService } from "../services/instance-settings.js";
 import { withNativeWorkspaceFinalizationOwnership } from "../services/native-runtime/native-workspace-finalization-ownership.js";
 import { noticeMetadataReferencesRecoveryAction } from "../services/recovery/successful-run-handoff.js";
-import { getExecutionBlocker } from "../services/execution-blocker.js";
+import { getExecutionBlocker, settledNoReplayHoldRemedy } from "../services/execution-blocker.js";
 import { CONVERSATION_CONTINUATION_POLICY } from "../services/conversation-continuation.js";
 
 const external = resolveExternalTestDatabaseUrl("PAPERCLIP_RECOVERY_ACTION_TEST_DATABASE_URL");
@@ -2144,8 +2144,12 @@ describeEmbeddedPostgres("issue recovery actions", () => {
     // A retry without new evidence cannot clear the hold or reopen the task.
     await request(app).post(`/api/issues/${sourceIssueId}/recovery-actions/resolve`).send({ ...body, executionReconciliation: undefined }).expect(200);
     expect((await db.select().from(issues).where(eq(issues.id, sourceIssueId)))[0]!.status).toBe("blocked");
+    const held = await getExecutionBlocker(db, companyId, sourceIssueId);
+    expect(held).toMatchObject({ recoveryActionId: action!.id, requiresBoardReconciliation: true });
+    expect(held!.nextAction).toContain(settledNoReplayHoldRemedy({ issueId: sourceIssueId, recoveryActionId: action!.id, runId }));
     const resolved = await request(app).post(`/api/issues/${sourceIssueId}/recovery-actions/resolve`).send(body).expect(200);
     expect(resolved.body.issue.status).toBe("todo");
+    expect(await getExecutionBlocker(db, companyId, sourceIssueId)).toBeNull();
     const [recorded] = await db.select().from(issueRecoveryActions).where(eq(issueRecoveryActions.id, action!.id));
     expect(recorded!.evidence).not.toHaveProperty("automaticRecovery");
     expect(recorded!.evidence).toMatchObject({ executionReconciliation: { runId }, continuationDelivery: "pending" });

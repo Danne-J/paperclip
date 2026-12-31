@@ -16,6 +16,8 @@ export interface ExecutionBlocker {
   canRecordWorkspaceRepair?: boolean;
   canReconstructWorkspace?: boolean;
   workspaceReconstructionPending?: boolean;
+  /** A resolved recovery action still holds dispatch; nextAction names how a board user releases it. */
+  requiresBoardReconciliation?: boolean;
   workspaceRecoveryStatusVersion?: number;
   savedMessageCount?: number;
   workspaceRecovery?: {

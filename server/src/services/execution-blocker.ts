@@ -74,6 +74,10 @@ const blockerRunFields = {
   runnerProfileJson: blockerProfileColumn,
 };
 
+/** Appended to a resolved no-replay hold. Names the request the recovery-action resolve route accepts. */
+export const settledNoReplayHoldRemedy = (input: { issueId: string; recoveryActionId: string; runId: string | null }) =>
+  `This hold remains after its recovery action resolved, and agent comments or wakes cannot release it. After confirming the stopped run's provider has stopped and checking what it did, a board user can release it with POST /api/issues/${input.issueId}/recovery-actions/resolve: actionId "${input.recoveryActionId}", outcome "restored", sourceIssueStatus "todo", executionReconciliation { runId "${input.runId ?? "<stopped run id>"}", providerStopped true, actionOutcome "completed", "not_performed" or "mixed", outcomeEvidence (at least 20 characters) }.`;
+
 /** Appended when the person can retry the stopped run on this task. */
 export const EXECUTION_BLOCKER_PERSON_RETRY_ACTION =
   "A person can use Retry on this task, or send it a new message, to continue once the previous execution has stopped. Agents cannot retry it for them.";
@@ -492,10 +496,18 @@ function projectExecutionBlocker(input: {
   if (run?.resultJson?.externalWorkspaceInspection && !restoreHold) {
     nextAction = "Verify the Grok connection, then send a new message to continue. The stopped work will not be replayed.";
   }
+  // A settled no-replay hold has no active action to show, so name its release
+  // instead of leaving the refusal generic.
+  const settledNoReplayHold = action.status === "resolved" && !restoreHold &&
+    (action.evidence.automaticRecovery as { replay?: string } | undefined)?.replay === "blocked";
+  if (settledNoReplayHold) {
+    nextAction += ` ${settledNoReplayHoldRemedy({ issueId: action.sourceIssueId, recoveryActionId: action.id, runId })}`;
+  }
   return {
     recoveryActionId: action.id, runId, agentId: run?.agentId ?? null, cause: action.cause,
     nextAction: workspaceRecovery?.message ?? (reconstructionPending ? "Continuation from saved sources is queued and waiting for execution checks." : nextAction),
     ...(workspaceRecovery ? { workspaceRecovery } : {}),
+    ...(settledNoReplayHold ? { requiresBoardReconciliation: true } : {}),
     runStatus: run?.status ?? null, runError: runError?.slice(0, 1024) ?? null,
     canContinue: eligibleContinuation && !chatBinding, canRetry: retryOffered,
     ...(restoreHold ? { workspaceRepairRequired, canRecordWorkspaceRepair: workspaceRepairRequired && hasRequiredWorkspaceRecovery(action.evidence) } : {}),
