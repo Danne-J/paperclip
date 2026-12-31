@@ -13044,7 +13044,10 @@ export function issueService(db: Db) {
           ? issueData.assigneeUserId
           : existing.assigneeUserId;
 
-      if (nextAssigneeAgentId && nextAssigneeUserId) {
+      // Rows that already carry both assignees must stay updatable, so only judge assignment writes.
+      const writesAssignee =
+        issueData.assigneeAgentId !== undefined || issueData.assigneeUserId !== undefined;
+      if (writesAssignee && nextAssigneeAgentId && nextAssigneeUserId) {
         throw unprocessable("Issue can only have one assignee");
       }
       if (
