@@ -4565,7 +4565,15 @@ export function heartbeatService(
             logger.warn({ err: error, runId: run.id }, "failed to acknowledge Stop after native process settlement");
           });
         }
+        // Only this executor knows it never entered an adapter; pause needs that receipt.
+        const neverEntered = !legacyAdapterEntered && !nativeDispatchStarted && !nativeOwnershipHeld;
         await db.update(heartbeatRuns).set({
+          ...(neverEntered ? { resultJson: sql`case when ${heartbeatRuns.status} = 'cancelled'
+              and ${heartbeatRuns.usageJson}#>'{budgetDispatch,handedOffAt}' is null
+            then coalesce(${heartbeatRuns.resultJson}, '{}'::jsonb) || ${JSON.stringify({
+              legacyStopProof: { kind: "never_dispatched", recordedAt: new Date().toISOString() },
+            })}::jsonb
+            else ${heartbeatRuns.resultJson} end` } : {}),
           executionStage: sql`case when ${heartbeatRuns.status} = 'cancelled' then 'settled' else ${heartbeatRuns.executionStage} end`,
           controllerLeaseExpiresAt: null,
         }).where(and(eq(heartbeatRuns.id, run.id), eq(heartbeatRuns.runtimeMode, "legacy"),

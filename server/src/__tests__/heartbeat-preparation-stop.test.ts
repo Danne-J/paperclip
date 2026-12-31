@@ -11,6 +11,7 @@ import {
   issues,
 } from "@paperclipai/db";
 import { describe, expect, it, vi } from "vitest";
+import { agentExecutionStopBlocker } from "../services/agent-execution-stop.js";
 import { heartbeatService, type HeartbeatServiceOptions } from "../services/heartbeat.js";
 import { instanceSettingsService } from "../services/instance-settings.js";
 import { closeIdleWarmNativeSessionsForRestart } from "../services/native-runtime/native-session-executor.js";
@@ -368,6 +369,38 @@ describe.skipIf(!support.supported)("heartbeat Stop during active workspace prep
       releaseRealizeGate?.();
       await heartbeat.drainActiveRunExecutions();
       await closeIdleWarmNativeSessionsForRestart();
+      await db.$client.end();
+    }
+  }, 90_000);
+
+  it("records that a legacy run cancelled during preparation never entered its adapter, so a pause can prove the stop", async () => {
+    const db = createDb(fixture.current.temporary.connectionString, { maxConnections: 4 });
+    const { agentId } = fixture.current;
+    const heartbeat = heartbeatService(db);
+    let entered: (() => void) | undefined;
+    const realizeEntered = new Promise<void>((resolve) => { entered = resolve; });
+    try {
+      await db.update(agents).set({ status: "idle", adapterType: "claude_local", adapterConfig: {} })
+        .where(eq(agents.id, agentId));
+      await instanceSettingsService(db).updateExperimental({ enableNativeRunner: false });
+      preparationGate.onRealizeForRun = ({ signal }) => new Promise<void>((_resolve, reject) => {
+        entered!();
+        signal!.addEventListener("abort", () => reject(new Error("Preparation aborted")), { once: true });
+      });
+
+      const run = await heartbeat.wakeup(agentId, { source: "on_demand", triggerDetail: "manual" });
+      await realizeEntered;
+      await heartbeat.cancelRun(run!.id, "Cancelled during workspace boot");
+      await waitForCondition("heartbeat executor to settle", () => heartbeat.getTaskDrainStatus().quiescent);
+
+      const [finalRun] = await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, run!.id));
+      expect(finalRun).toMatchObject({ status: "cancelled", runtimeMode: "legacy", processPid: null });
+      expect(finalRun?.resultJson?.legacyStopProof).toMatchObject({ kind: "never_dispatched" });
+      expect(finalRun?.resultJson?.executionCancellation).not.toMatchObject({ state: "acknowledged" });
+      expect(await agentExecutionStopBlocker(db, [agentId])).toBeNull();
+    } finally {
+      preparationGate.onRealizeForRun = undefined;
+      await heartbeat.drainActiveRunExecutions();
       await db.$client.end();
     }
   }, 90_000);

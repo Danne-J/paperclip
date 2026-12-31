@@ -72,7 +72,8 @@ export function createLifecycleWorker(store: LifecycleStore, driver: LifecycleDr
             if (!await runStep("defer", () => store.defer(agent, owner, problem, new Date(), { pendingReason }))) continue;
             return;
           }
-          if (host === "pending") warnForced(agent, operation, "host");
+          if (host !== "complete") warnForced(agent, operation, "host",
+            typeof host === "object" ? { blocker: host.pending } : {});
           if (!await runStep("complete_host", () => store.completeHost(agent, owner))) continue;
         }
         for (const pluginId of pluginIds) {
