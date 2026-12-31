@@ -93,8 +93,8 @@ interface IssueExecutionDecision {
 
 1. **Issue created** with `executionPolicy` specifying a review stage (e.g., QA) and an approval stage (e.g., CTO).
 2. **Executor works** on the issue in `in_progress` status.
-3. **Executor transitions to `done`** — the runtime intercepts this:
-   - Status changes to `in_review` (not `done`)
+3. **Executor submits with `in_review`** — the runtime starts the first stage:
+   - Status is `in_review`
    - Issue is reassigned to the first reviewer
    - `executionState` enters `pending` on the review stage
 4. **Reviewer reviews** and transitions to `done` with a comment:
@@ -105,6 +105,12 @@ interface IssueExecutionDecision {
    - A decision record is created: `{ outcome: "approved" }`
    - `executionState.status` becomes `completed`
    - Issue reaches actual `done` status
+
+### `done` while an approval stage is open
+
+While an `approval` stage is open, `done` from an agent or a board user arriving through MCP OAuth returns `409` (`approval_stage_open`) and saves nothing, unless the caller is the stage's active participant. Other board users can still override. A policy with review stages only still turns an executor's `done` into `in_review`.
+
+After an agent's second refusal the task is set to `blocked`, assigned to a person (the responsible user, or the creator), and the response carries `parked: true`.
 
 ### Changes Requested Flow
 

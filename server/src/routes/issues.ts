@@ -470,6 +470,8 @@ import {
 } from "../services/company-search-rate-limit.js";
 import {
   applyIssueExecutionPolicyTransition,
+  approvalStageBlockingDone,
+  reviewEscalationUserId,
   assertExpectedExecutionStageMatch,
   normalizeIssueExecutionPolicy,
   parseIssueExecutionState,
@@ -15875,6 +15877,53 @@ export function issueRoutes(
     if (active) throw conflict("An agent currently owns execution. Wait for it to finish, or manage execution in Paperclip.", { code: "MCP_ACTIVE_EXECUTION" });
   }
 
+  /** Always throws. An agent's second refusal hands the card to a human so the dispatcher stops re-running it. */
+  async function refuseDoneForOpenApprovalStage(
+    issue: NonNullable<Awaited<ReturnType<typeof svc.getById>>>,
+    stage: { id: string; type: string },
+    actor: ReturnType<typeof getActorInfo>,
+  ): Promise<never> {
+    const activity = {
+      companyId: issue.companyId,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      agentId: actor.agentId,
+      runId: actor.runId,
+      agentApiKeyId: actor.agentApiKeyId,
+      entityType: "issue" as const,
+      entityId: issue.id,
+    };
+    const details = { stageId: stage.id, stageType: stage.type, identifier: issue.identifier };
+    let parked = false;
+    if (actor.actorType === "agent") {
+      await logActivity(db, { ...activity, action: "issue.done_refused", details });
+      const history = await db.select({ action: activityLog.action }).from(activityLog).where(and(
+        eq(activityLog.companyId, issue.companyId),
+        eq(activityLog.entityType, "issue"),
+        eq(activityLog.entityId, issue.id),
+        inArray(activityLog.action, ["issue.done_refused", "issue.done_refusal_escalated"]),
+      )).orderBy(desc(activityLog.createdAt));
+      const lastEscalation = history.findIndex((entry) => entry.action === "issue.done_refusal_escalated");
+      const refusals = lastEscalation === -1 ? history.length : lastEscalation;
+      const userId = reviewEscalationUserId(issue);
+      if (refusals >= 2 && userId) {
+        await svc.update(issue.id, { status: "blocked", assigneeAgentId: null, assigneeUserId: userId });
+        await svc.addComment(issue.id, `\`done\` was refused ${refusals} times because the ${stage.type} stage ${stage.id} is not approved. `
+          + "The task is blocked and assigned to a person instead of waking the agent again. "
+          + "To continue, reassign it and move it to `todo`.", {});
+        await logActivity(db, { ...activity, action: "issue.done_refusal_escalated", details: { ...details, assigneeUserId: userId } });
+        parked = true;
+      }
+    }
+    throw conflict(
+      `The ${stage.type} stage ${stage.id} is not approved, so this task cannot be \`done\`. Nothing from this request was saved. `
+        + (parked
+          ? "This was a repeated refusal: the task is now blocked for a person. Stop working on it."
+          : "Submit it for approval with status `in_review`."),
+      { code: "approval_stage_open", stageId: stage.id, stageType: stage.type, parked },
+    );
+  }
+
   /**
    * A native run reports its outcome through paperclip_finish/paperclip_block,
    * and the status arbiter applies the task status. A status change sent here
@@ -16703,6 +16752,16 @@ export function issueRoutes(
         req.body.executionPolicy !== undefined && monitorChanged,
       );
 
+      const boardOverride = req.actor.type === "board" && req.actor.source !== "mcp_oauth";
+      if (req.body.status === "done" && existing.status !== "done" && expectedStatusVersion === undefined && !boardOverride) {
+        const stage = approvalStageBlockingDone({
+          policy: nextExecutionPolicy,
+          executionState: existing.executionState,
+          actor: { agentId: actor.agentId ?? null, userId: actor.actorType === "user" ? actor.actorId : null },
+        });
+        if (stage) await refuseDoneForOpenApprovalStage(existing, stage, actor);
+      }
+
       const transition: ReturnType<typeof applyIssueExecutionPolicyTransition> = expectedStatusVersion !== undefined
         ? { patch: {} }
         : applyIssueExecutionPolicyTransition({
@@ -16724,7 +16783,7 @@ export function issueRoutes(
           agentId: actor.agentId ?? null,
           userId: actor.actorType === "user" ? actor.actorId : null,
         },
-        allowBoardOverride: req.actor.type === "board" && req.actor.source !== "mcp_oauth",
+        allowBoardOverride: boardOverride,
         commentBody,
         reviewRequest: reviewRequest === undefined ? undefined : reviewRequest,
         monitorExplicitlyUpdated: monitorPresentInBody || monitorChanged,
