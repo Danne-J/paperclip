@@ -122,14 +122,24 @@ case "${1:-}" in
     ;;
 esac
 
+# Headers reach curl through a file descriptor so secrets stay out of process arguments.
+auth_header_lines() {
+  if [[ -n "${PAPERCLIP_AUTH_HEADER:-}" ]]; then
+    printf 'Authorization: %s\n' "$PAPERCLIP_AUTH_HEADER"
+  elif [[ -n "${PAPERCLIP_API_KEY:-}" ]]; then
+    printf 'Authorization: Bearer %s\n' "$PAPERCLIP_API_KEY"
+  fi
+  if [[ -n "${PAPERCLIP_COOKIE:-}" ]]; then
+    printf 'Cookie: %s\n' "$PAPERCLIP_COOKIE"
+  fi
+}
+
+gateway_auth_header() {
+  printf 'Authorization: Bearer %s\n' "$HERMES_GATEWAY_API_KEY"
+}
+
 AUTH_HEADERS=()
-if [[ -n "${PAPERCLIP_AUTH_HEADER:-}" ]]; then
-  AUTH_HEADERS+=(-H "Authorization: ${PAPERCLIP_AUTH_HEADER}")
-elif [[ -n "${PAPERCLIP_API_KEY:-}" ]]; then
-  AUTH_HEADERS+=(-H "Authorization: Bearer ${PAPERCLIP_API_KEY}")
-fi
 if [[ -n "${PAPERCLIP_COOKIE:-}" ]]; then
-  AUTH_HEADERS+=(-H "Cookie: ${PAPERCLIP_COOKIE}")
   PAPERCLIP_BROWSER_ORIGIN="${PAPERCLIP_BROWSER_ORIGIN:-${PAPERCLIP_API_URL%/}}"
   AUTH_HEADERS+=(-H "Origin: ${PAPERCLIP_BROWSER_ORIGIN}" -H "Referer: ${PAPERCLIP_BROWSER_ORIGIN}/")
 fi
@@ -246,9 +256,9 @@ api_request() {
   fi
 
   if [[ -n "$data" ]]; then
-    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" "${AUTH_HEADERS[@]}" -H "Content-Type: application/json" "$url" --data "$data")"
+    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" -H @<(auth_header_lines) "${AUTH_HEADERS[@]}" -H "Content-Type: application/json" "$url" --data-binary @<(printf '%s' "$data"))"
   else
-    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" "${AUTH_HEADERS[@]}" "$url")"
+    RESPONSE_CODE="$(curl -sS -o "$tmp" -w "%{http_code}" -X "$method" -H @<(auth_header_lines) "${AUTH_HEADERS[@]}" "$url")"
   fi
   RESPONSE_BODY="$(cat "$tmp")"
   rm -f "$tmp"
@@ -273,9 +283,9 @@ gateway_request() {
 
   local url="${HERMES_GATEWAY_PROBE_URL%/}${path}"
   if [[ -n "$data" ]]; then
-    RESPONSE_CODE="$(curl -s -o "$tmp" -w "%{http_code}" -X "$method" -H "Authorization: Bearer ${HERMES_GATEWAY_API_KEY}" -H "Content-Type: application/json" "$url" --data "$data" || true)"
+    RESPONSE_CODE="$(curl -s -o "$tmp" -w "%{http_code}" -X "$method" -H @<(gateway_auth_header) -H "Content-Type: application/json" "$url" --data-binary @<(printf '%s' "$data") || true)"
   else
-    RESPONSE_CODE="$(curl -s -o "$tmp" -w "%{http_code}" -X "$method" -H "Authorization: Bearer ${HERMES_GATEWAY_API_KEY}" "$url" || true)"
+    RESPONSE_CODE="$(curl -s -o "$tmp" -w "%{http_code}" -X "$method" -H @<(gateway_auth_header) "$url" || true)"
   fi
   RESPONSE_BODY="$(cat "$tmp")"
   if [[ -n "$output_file" ]]; then
@@ -290,7 +300,7 @@ wait_http_ready() {
   local started now code
   started="$(date +%s)"
   while true; do
-    code="$(curl -sS -o /dev/null -w "%{http_code}" -H "Authorization: Bearer ${HERMES_GATEWAY_API_KEY}" "$url" || true)"
+    code="$(curl -sS -o /dev/null -w "%{http_code}" -H @<(gateway_auth_header) "$url" || true)"
     if [[ "$code" == "200" ]]; then
       return 0
     fi
@@ -303,7 +313,7 @@ wait_http_ready() {
 }
 
 require_board_auth() {
-  if [[ ${#AUTH_HEADERS[@]} -eq 0 ]]; then
+  if [[ -z "$(auth_header_lines)" ]]; then
     fail "board/operator auth required. Set PAPERCLIP_COOKIE, PAPERCLIP_AUTH_HEADER, or a board-capable PAPERCLIP_API_KEY."
   fi
   api_request "GET" "/companies"
@@ -541,12 +551,14 @@ write_hermes_model_config() {
 start_container() {
   docker rm -f "$HERMES_CONTAINER_NAME" >/dev/null 2>&1 || true
 
+  # "-e NAME" makes docker read the value from its environment, not from its arguments.
+  export API_SERVER_KEY="$HERMES_GATEWAY_API_KEY"
   local args=(
     run -d
     --name "$HERMES_CONTAINER_NAME"
     -p "127.0.0.1:${HERMES_GATEWAY_PORT}:8642"
     -e API_SERVER_ENABLED=true
-    -e API_SERVER_KEY="$HERMES_GATEWAY_API_KEY"
+    -e API_SERVER_KEY
     -e API_SERVER_HOST=0.0.0.0
     -e API_SERVER_PORT=8642
     -e PAPERCLIP_API_URL="$PAPERCLIP_API_URL_FOR_HERMES"
@@ -558,7 +570,8 @@ start_container() {
   local provider_keys=()
   for provider_key in "${HERMES_PROVIDER_ENV_KEYS[@]}"; do
     if [[ -n "${!provider_key-}" ]]; then
-      args+=(-e "${provider_key}=${!provider_key}")
+      export "${provider_key?}"
+      args+=(-e "$provider_key")
       provider_keys+=("$provider_key")
     fi
   done
@@ -668,7 +681,7 @@ assert_direct_gateway_run() {
 
   local events_file="${HERMES_SMOKE_DIAG_DIR}/direct-run-${DIRECT_RUN_ID}-events.sse"
   curl -sS --max-time "$HERMES_DIRECT_RUN_EVENTS_TIMEOUT_SEC" -N \
-    -H "Authorization: Bearer ${HERMES_GATEWAY_API_KEY}" \
+    -H @<(gateway_auth_header) \
     "${HERMES_GATEWAY_PROBE_URL%/}/v1/runs/${DIRECT_RUN_ID}/events" \
     > "${events_file}.raw" || true
   redact_text "$(cat "${events_file}.raw")" > "$events_file"
@@ -781,7 +794,7 @@ join_hermes_agent() {
 install_claimed_key_in_container() {
   log "placing newly claimed Paperclip key in container workspace"
   local key_file="${HERMES_SMOKE_STATE_DIR}/workspace/paperclip-claimed-api-key.json"
-  jq -nc --arg token "$AGENT_API_KEY" '{token:$token,apiKey:$token}' > "$key_file"
+  AGENT_KEY="$AGENT_API_KEY" jq -nc '{token:env.AGENT_KEY,apiKey:env.AGENT_KEY}' > "$key_file"
   # The host-created bind-mounted file must be readable by the non-root hermes
   # user inside the container. The state dir is still per-run and deleted on
   # success unless HERMES_SMOKE_KEEP=1.
@@ -946,7 +959,7 @@ scan_diagnostics_for_secret_leaks() {
     [[ "$file" == "$JOIN_OUTPUT_FILE" ]] && continue
     local secret
     for secret in "${secrets[@]}"; do
-      if grep -Fq "$secret" "$file"; then
+      if grep -Fq -f <(printf '%s\n' "$secret") "$file"; then
         fail "raw secret leaked in diagnostics file ${file}"
       fi
     done
