@@ -324,8 +324,15 @@ async function sendRequest(input: {
     // that dribbles bytes could reset forever, so hold a hard timer instead.
     const headersTimer = setTimeout(() => {
       // Destroying the request tears the socket down too, so a silent peer costs
-      // neither a pending handler nor a leaked descriptor.
-      req.destroy(markRemoteConnectionFailure(error("Remote MCP endpoint did not respond in time", "remote_http_response_timeout"), "connection_timeout"));
+      // neither a pending handler nor a leaked descriptor. Reject before the
+      // teardown: destroying an already-connected socket can surface
+      // `ECONNRESET` on the `error` listener first, and only the first
+      // settlement counts, so the deadline has to claim the promise itself or
+      // the caller sees a transport error where the contract promises a
+      // timeout.
+      const failure = markRemoteConnectionFailure(error("Remote MCP endpoint did not respond in time", "remote_http_response_timeout"), "connection_timeout");
+      reject(failure);
+      req.destroy(failure);
     }, responseTimeoutMs);
     headersTimer.unref?.();
     req.on("response", () => clearTimeout(headersTimer));
