@@ -5,6 +5,7 @@ import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "r
 import { useWarmTaskDetailCode } from "@/hooks/useWarmTaskDetailCode";
 import { usePageContentReady } from "@/hooks/usePageContentReady";
 import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useUpdateTaskWithEvidenceCheck } from "@/context/UnverifiedCloseContext";
 import { TaskCancellationDismissedError, useTaskCancellation } from "@/hooks/useTaskCancellation";
 import { ListChecks, SearchX } from "lucide-react";
 import { accessApi } from "@/api/access";
@@ -292,7 +293,8 @@ export function CoordinatorTasks({ viewControl }: { viewControl?: ReactNode } = 
     navigate({ search: next.toString(), hash: location.hash }, { replace: true });
   };
   const cancelTask = useTaskCancellation();
-  const update = useMutation({ mutationFn: ({ id, data }: { id: string; data: Record<string, unknown> }) => data.status === "cancelled" ? cancelTask(id, data) : issuesApi.update(id, data),
+  const updateTask = useUpdateTaskWithEvidenceCheck();
+  const update = useMutation({ mutationFn: ({ id, data }: { id: string; data: Record<string, unknown> }) => data.status === "cancelled" ? cancelTask(id, data) : updateTask(id, data),
     onSuccess: () => { void client.invalidateQueries({ queryKey: queryKeys.issues.list(companyId!) }); void client.invalidateQueries({ queryKey: queryKeys.attention(companyId!) }); },
   });
   const attentionMoreError = attentionTasks.slice(1).find(task => task.error)?.error;

@@ -10,6 +10,7 @@ import { SubtaskCancellationError, TaskCancellationDismissedError, useTaskCancel
 import type { Issue } from "@paperclipai/shared";
 import { describeError, isTransientError } from "@/api/errors";
 import { issuesApi, type IssueUpdateResponse } from "@/api/issues";
+import { useUpdateTaskWithEvidenceCheck } from "@/context/UnverifiedCloseContext";
 import { useToastActions } from "@/context/ToastContext";
 import { useConnectivityStore } from "@/lib/connectivity";
 import { applyOptimisticIssueFieldUpdate, matchesIssueRef } from "@/lib/optimistic-issue-comments";
@@ -41,6 +42,7 @@ const NON_REPLAYABLE_FIELDS = [
   "reopen",
   "expectedExecutionStageId",
   "expectedExecutionStageAttemptId",
+  "unverifiedCloseReason",
 ] as const;
 
 /** True when sending this update twice has the same effect as once. */
@@ -225,13 +227,14 @@ export function useUpdateIssueMutation(options: UseUpdateIssueMutationOptions): 
   const { pushToast } = useToastActions();
   const connectivity = useConnectivityStore();
   const cancelTask = useTaskCancellation();
+  const updateTask = useUpdateTaskWithEvidenceCheck();
   const { companyId, invalidateKeys, onSuccess, onSettled, action = "update the task" } = options;
 
   const mutationOptions = {
     waitForTurn: (variables: UpdateIssueVariables) => issueWriteTurns.get(variables)?.ready,
     mutationFn: (variables: UpdateIssueVariables) => variables.data.status === "cancelled"
       ? cancelTask(variables.id, variables.data)
-      : issuesApi.update(variables.id, variables.data),
+      : updateTask(variables.id, variables.data),
     onMutate: async ({ id, data }: UpdateIssueVariables): Promise<UpdateIssueContext> => {
       const refs = new Set([id]);
       const cached = queryClient.getQueryData<Issue>(queryKeys.issues.detail(id));

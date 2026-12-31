@@ -16194,8 +16194,19 @@ export function issueRoutes(
         expectedExecutionStageAttemptId,
         expectedStatusVersion,
         onBehalfOfUserId: _requestedOnBehalfOfUserId,
+        unverifiedCloseReason,
         ...updateFields
       } = req.body;
+      // API keys act for bots and scripts, including keys a person owns.
+      const signedInPerson = req.actor.type === "board" && req.actor.source === "session";
+      if (unverifiedCloseReason !== undefined) {
+        if (!signedInPerson) {
+          throw forbidden("Only a signed-in person can close a task as not verified", { code: "unverified_close_requires_person" });
+        }
+        if (updateFields.status !== "done" || existing.status === "done") {
+          throw unprocessable("unverifiedCloseReason is only valid when it closes an open task as done", { code: "validation_error" });
+        }
+      }
       if (
         rawCommentBody !== undefined &&
         rawSummaryBody !== undefined &&
@@ -16206,7 +16217,10 @@ export function issueRoutes(
           { code: "validation_error" },
         );
       }
-      const commentBody = rawCommentBody ?? rawSummaryBody;
+      const suppliedCommentBody = rawCommentBody ?? rawSummaryBody;
+      const commentBody = unverifiedCloseReason === undefined
+        ? suppliedCommentBody
+        : [`**Stängd som ej verifierad.** Skäl: ${unverifiedCloseReason}`, suppliedCommentBody].filter(Boolean).join("\n\n");
       if (expectedExecutionStageAttemptId !== undefined && expectedExecutionStageId === undefined) {
         throw unprocessable("expectedExecutionStageAttemptId requires expectedExecutionStageId");
       }
@@ -16764,6 +16778,9 @@ export function issueRoutes(
 
       const transition: ReturnType<typeof applyIssueExecutionPolicyTransition> = expectedStatusVersion !== undefined
         ? { patch: {} }
+        // A person's exception closes the task now. It must not start a review stage, and it is not an approval.
+        : unverifiedCloseReason !== undefined
+        ? { patch: { executionState: null } }
         : applyIssueExecutionPolicyTransition({
         issue: existing,
         policy: nextExecutionPolicy,
@@ -17470,6 +17487,16 @@ export function issueRoutes(
         updateFields.status === "done" || updateFields.status === "cancelled";
       const updateIssue = (tx?: Parameters<typeof svc.update>[2]) => {
         resolvedLockedOutputBlock = null;
+        if (signedInPerson && (unverifiedCloseReason !== undefined || updateFields.description !== undefined)) {
+          return svc.update(
+            id,
+            issueUpdateData,
+            tx ?? db,
+            shouldCollectCompletionPublication ? postCommitActivityPublications : undefined,
+            tx && shouldCollectTerminalIssueActions ? postCommitIssueActions : undefined,
+            { signedInPerson, closeAsNotVerified: unverifiedCloseReason !== undefined },
+          );
+        }
         if (tx) {
           if (shouldCollectCompletionPublication) {
             return svc.update(
@@ -17553,6 +17580,7 @@ export function issueRoutes(
               changes,
               ...(reviewInteractionId ? { reviewInteractionId } : {}),
               ...(commentBody ? { source: "comment" } : {}),
+              ...(unverifiedCloseReason !== undefined ? { unverifiedCloseReason } : {}),
               ...(resumeRequested === true
                 ? { resumeIntent: true, followUpRequested: true }
                 : {}),
@@ -17623,12 +17651,13 @@ export function issueRoutes(
             validatedPatchCommentKvLabels !== undefined),
       );
       const agentCommentUpdate = Boolean(commentBody && actor.actorType === "agent");
-      const transactionalCommentSourceTrust = commentAttachmentIds?.length || commentWithAdapterOverrides || commentWithStructuredPayload || agentCommentUpdate
+      const transactionalCommentSourceTrust = commentAttachmentIds?.length || commentWithAdapterOverrides || commentWithStructuredPayload || agentCommentUpdate || unverifiedCloseReason !== undefined
         ? patchActorSourceTrust ?? await sourceTrustForActorWrite(existing, actor)
         : undefined;
       const shouldUseTransactionalIssueUpdate =
         Boolean(commentAttachmentIds?.length) ||
         agentCommentUpdate ||
+        unverifiedCloseReason !== undefined ||
         commentWithAdapterOverrides ||
         commentWithStructuredPayload ||
         Boolean(decision) ||
@@ -17656,7 +17685,7 @@ export function issueRoutes(
               return null;
             const updated = await updateIssue(tx);
             if (!updated) return null;
-            if (commentAttachmentIds?.length || commentWithAdapterOverrides || commentWithStructuredPayload || agentCommentUpdate) {
+            if (commentAttachmentIds?.length || commentWithAdapterOverrides || commentWithStructuredPayload || agentCommentUpdate || unverifiedCloseReason !== undefined) {
               // Adapter settings, reassignment, comment and upload binding commit together.
               // A failed comment or invalid receipt rolls back the issue update.
               const commentSchemaBlocksForCommit = resolveCommentSchemaBlocksForCommit();
@@ -17991,6 +18020,7 @@ export function issueRoutes(
             changes: issueChanges,
             ...(reviewInteractionId ? { reviewInteractionId } : {}),
             ...(commentBody ? { source: "comment" } : {}),
+            ...(unverifiedCloseReason !== undefined ? { unverifiedCloseReason } : {}),
             ...(resumeRequested === true
               ? { resumeIntent: true, followUpRequested: true }
               : {}),

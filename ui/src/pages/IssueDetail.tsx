@@ -99,6 +99,7 @@ import { ApiError } from "../api/client";
 import { issuesApi } from "../api/issues";
 import { classifySendFailure } from "../lib/pending-send";
 import { startConfirmedIssueTextRead, useUpdateIssueMutation } from "../hooks/useUpdateIssueMutation";
+import { useUpdateTaskWithEvidenceCheck } from "@/context/UnverifiedCloseContext";
 import { SubtaskCancellationError, TaskCancellationDismissedError, useTaskCancellation } from "../hooks/useTaskCancellation";
 import { describeInteractionResolutionFailure, interactionResolutionErrorMessage } from "../lib/interaction-resolution-error";
 import { approvalsApi } from "../api/approvals";
@@ -5174,6 +5175,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
     invalidateIssueRunState,
   });
   const cancelTask = useTaskCancellation();
+  const updateTask = useUpdateTaskWithEvidenceCheck();
   const stopAndFinalizeRun = useMutation({
     mutationFn: async ({
       runId,
@@ -5196,7 +5198,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
       }
       await heartbeatsApi.cancel(runId);
       try {
-        return await issuesApi.update(issueId!, { status });
+        return await updateTask(issueId!, { status });
       } catch (err) {
         throw createRunCancelledStatusUpdateError(err);
       }

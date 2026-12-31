@@ -281,6 +281,7 @@ import {
   buildInitialIssueMonitorFields,
   normalizeIssueExecutionPolicy,
 } from "./issue-execution-policy.js";
+import { assertAcceptanceCriteriaKept, assertDoneGateSatisfied, withVerificationMarker } from "./done-gate.js";
 import { assertQualityReviewPolicyMutation, assertQualityReviewPolicyReuse, assertRequiredQualityReviewComplete, requiredQualityReview } from "./required-quality-review.js";
 import { instanceSettingsService } from "./instance-settings.js";
 import { redactCurrentUserText } from "../log-redaction.js";
@@ -12820,7 +12821,15 @@ export function issueService(db: Db) {
       dbOrTx: any = db,
       postCommitActivityPublications?: ActivityPublication[],
       postCommitActions?: IssuePostCommitAction[],
-      options: { bindRuntimeSharedWorkspace?: boolean } = {},
+      // Trusted facts about the caller. They stay out of `data`, which can hold
+      // a patch from a plugin or another outside caller.
+      options: {
+        bindRuntimeSharedWorkspace?: boolean;
+        /** The request comes from a person's web session, not from a key or an agent. */
+        signedInPerson?: boolean;
+        /** That person gave a reason to close without evidence. Skips the evidence check. */
+        closeAsNotVerified?: boolean;
+      } = {},
     ) => {
       const ownedActivityPublications: ActivityPublication[] = [];
       const activityPublications =
@@ -13273,6 +13282,15 @@ export function issueService(db: Db) {
         if ((patch.status ?? receiptExisting.status) === "done" &&
             (receiptExisting.status !== "done" || issueData.executionPolicy !== undefined)) {
           await assertRequiredQualityReviewComplete(tx as Db, { ...receiptExisting, executionPolicy: issueData.executionPolicy === undefined ? receiptExisting.executionPolicy : issueData.executionPolicy }, true);
+        }
+        const statusChanges = patch.status !== undefined && patch.status !== receiptExisting.status;
+        const closing = statusChanges && patch.status === "done";
+        const closeAsNotVerified = closing && options.closeAsNotVerified === true;
+        // The stored criteria count, not ones rewritten in the same request.
+        if (closing && !closeAsNotVerified) await assertDoneGateSatisfied(tx as Db, receiptExisting);
+        assertAcceptanceCriteriaKept(receiptExisting, issueData, options.signedInPerson === true);
+        if (patch.kvLabels || statusChanges) {
+          patch.kvLabels = withVerificationMarker(patch.kvLabels ?? receiptExisting.kvLabels ?? {}, receiptExisting.kvLabels, { statusChanges, closeAsNotVerified });
         }
         if (expectedStatusVersion !== undefined && (
           receiptExisting.statusVersion !== expectedStatusVersion || receiptExisting.status !== "backlog"

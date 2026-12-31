@@ -63,6 +63,7 @@ import {
   type ActivityPublication,
 } from "../services/activity-log.js";
 import { DELIVERY_QUEUES, notifyDeliveryWork } from "../services/delivery-work-notifications.js";
+import { assertAcceptanceCriteriaKept, assertDoneGateSatisfied, withVerificationMarker } from "../services/done-gate.js";
 import { issueTreeControlService } from "../services/issue-tree-control.js";
 import { listIssueDependencyReadinessMap } from "../services/issues.js";
 import { extractClaimToken, verifyClaimToken } from "../services/headless-task-queue.js";
@@ -1077,6 +1078,10 @@ export function headlessChannelsSchemasRoutes(
           updatedAt: now,
         };
         const statusChanging = nextStatus !== undefined && nextStatus !== locked.status;
+        // The stored criteria count, not ones rewritten in the same request.
+        if (statusChanging && nextStatus === "done") {
+          await assertDoneGateSatisfied(tx as unknown as Db, locked);
+        }
         const assigneeChanging =
           nextAssigneeAgentId !== undefined && nextAssigneeAgentId !== locked.assigneeAgentId;
         if ((statusChanging || assigneeChanging) && locked.claimTokenHash !== null) {
@@ -1170,11 +1175,20 @@ export function headlessChannelsSchemasRoutes(
         if (b.description !== undefined) {
           updates.description =
             typeof b.description === "string" ? b.description : null;
+          assertAcceptanceCriteriaKept(
+            locked,
+            { description: updates.description },
+            req.actor.type === "board" && req.actor.source === "session",
+          );
         }
 
         const previousKv = (locked.kvLabels ?? {}) as Record<string, string>;
-        if (labelPatch !== undefined) {
-          updates.kvLabels = { ...previousKv, ...labelPatch };
+        if (labelPatch !== undefined || statusChanging) {
+          updates.kvLabels = withVerificationMarker(
+            { ...previousKv, ...labelPatch },
+            previousKv,
+            { statusChanges: statusChanging, closeAsNotVerified: false },
+          );
         }
 
         const [saved] = await tx
